@@ -73,9 +73,9 @@ async function createStories(project, epic) {
   );
   const sessionStore = await make(
     project,
-    'Move checkout session state into MongoDB for faster reads',
+    'Move checkout session state into a NoSQL document store',
     body(
-      'Checkout reads the session on every keystroke. Proposal: move session state out of the main database into MongoDB so reads stop competing with order writes.',
+      'Checkout reads the session on every keystroke. Proposal: move session state out of the main database into a NoSQL document store, so reads stop competing with order writes.',
       'Acceptance: p95 session read under 20 ms at peak.'
     ),
     workType,
@@ -112,7 +112,7 @@ async function createStories(project, epic) {
   }
 
   const threadComment =
-    'Talked this through with security and payments. We decided to keep card data out of our systems entirely and tokenise with the payment provider vault, so we stay in the lightest PCI scope. We store only the token, the last four digits and the expiry date.';
+    'Talked this through with security and payments. We decided to keep card data out of our systems entirely and tokenise with the payment provider vault, so card numbers never reach our servers and the yearly audit stays small. We store only the token, the last four digits and the expiry date.';
   let comment = null;
   try {
     comment = await addComment(savedCards.key, body(threadComment), { asUser: true });
@@ -130,17 +130,17 @@ function scenarioDecisions(project, epic) {
 
   return [
     {
-      title: 'PostgreSQL is the only primary datastore for new services',
+      title: 'One relational database is the system of record for every service',
       statement:
-        'Every new service stores its primary data in PostgreSQL. Other databases may be used as caches or search indexes, never as a system of record.',
+        'Every service keeps its primary data in the shared relational database. Other stores may be used as caches or search indexes, never as a system of record.',
       rationale:
         'Two outages last year came from a datastore only one engineer could operate. One database means one backup story, one on-call runbook and transactional guarantees for anything touching money.',
       alternatives: [
-        { option: 'MongoDB', reason: 'flexible schema was not worth a second operational surface' },
-        { option: 'DynamoDB', reason: 'ties core data to one cloud vendor' },
+        { option: 'Document database', reason: 'flexible schema was not worth a second operational surface' },
+        { option: 'Managed key-value store', reason: 'ties core data to one cloud vendor' },
       ],
-      consequences: 'Workloads that outgrow Postgres need a written exception that supersedes this decision.',
-      watchTerms: ['mongodb', 'mongo', 'dynamodb', 'cassandra', 'couchbase', 'new database', 'second datastore'],
+      consequences: 'A workload that outgrows the relational database needs a written exception that supersedes this decision.',
+      watchTerms: ['nosql', 'document store', 'document database', 'key-value store', 'graph database', 'new database', 'second datastore'],
       tags: ['architecture', 'data'],
       anchors: [everyone],
       decidedAt: daysAgo(210),
@@ -219,7 +219,7 @@ export async function loadSampleData({ projectKey, actor }) {
       title: 'All APIs are REST with JSON',
       statement: 'Every API we build, public or internal, is REST with JSON over HTTPS.',
       rationale: 'One style keeps tooling, documentation and onboarding simple.',
-      watchTerms: ['grpc', 'graphql', 'soap'],
+      watchTerms: ['rpc', 'soap', 'binary protocol'],
       tags: ['architecture', 'api'],
       anchors: [{ kind: 'global', ref: '*', label: 'Everyone' }],
       decidedAt: daysAgo(400),
@@ -233,11 +233,11 @@ export async function loadSampleData({ projectKey, actor }) {
     await supersedeDecision(
       original.id,
       {
-        title: 'Public APIs are REST; internal service calls may use gRPC',
-        statement: 'Public and partner APIs stay REST with JSON. Calls between our own services may use gRPC where latency matters.',
+        title: 'Public APIs are REST; internal service calls may use binary RPC',
+        statement: 'Public and partner APIs stay REST with JSON. Calls between our own services may use a binary RPC protocol where latency matters.',
         rationale: 'Internal calls on the order path were spending a third of their time on JSON. Partners still need the simplicity of REST.',
-        alternatives: [{ option: 'GraphQL gateway', reason: 'no client currently needs it' }],
-        watchTerms: ['graphql', 'soap'],
+        alternatives: [{ option: 'One gateway that translates for every client', reason: 'no client currently needs it' }],
+        watchTerms: ['soap', 'xml-rpc'],
         decidedAt: daysAgo(95),
         sourceType: 'sample',
         isSample: true,

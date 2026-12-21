@@ -27,11 +27,11 @@ Built for Codegeist 2026: *Build with context. Ship with confidence.*
 ## Try it
 
 1. Install the app on a Jira site: **[installation link](#installation)**.
-2. Open **Apps → Precedent → Setup** and choose **Create sample scenario**. It creates a small
-   checkout project: seven decisions, an epic and five work items, three of which go against a
-   decision.
-3. Open the work item about MongoDB. The Precedent panel on the right shows the decision it runs
-   into. Choose **Check with Precedent** to have the Rovo agent judge it.
+2. Open **Apps → Precedent → Setup**, pick a space and choose **Create sample scenario**. It adds
+   a small checkout rebuild to that space: seven decisions, an epic and five work items, three of
+   which go against a decision.
+3. Open the work item about the NoSQL document store. The Precedent panel on the right shows the
+   decision it runs into. Choose **Check with Precedent** to have the Rovo agent judge it.
 
 Everything above works straight after install. Two optional switches belong to a site admin and
 are described on the Setup tab:

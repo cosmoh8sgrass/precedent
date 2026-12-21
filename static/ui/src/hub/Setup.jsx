@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { askAgent, call, notify } from '../api.js';
 import { Banner, Button, Icon, IssueLink, Lozenge, Spinner, Toggle, ago, useResolver } from '../ui.jsx';
 
-const STARTERS = ['Does moving checkout sessions to MongoDB go against anything we decided?', 'Which decisions are overdue for review?', 'Draft a decision record from the discussion on this work item.'];
+const STARTERS = ['Does moving checkout sessions to a NoSQL document store go against anything we decided?', 'Which decisions are overdue for review?', 'Draft a decision record from the discussion on this work item.'];
 
 function SampleData({ go }) {
   const [projects, setProjects] = useState(null);
@@ -89,7 +89,7 @@ function SampleData({ go }) {
           </strong>
           <ol>
             <li>
-              Open <IssueLink issueKey={result.issues.sessionStore} /> (MongoDB session store). The Precedent panel on the right shows the decision it runs into, and why it applies.
+              Open <IssueLink issueKey={result.issues.sessionStore} /> (session store). The Precedent panel on the right shows the decision it runs into, and why it applies.
             </li>
             <li>
               Open <IssueLink issueKey={result.issues.stepper} /> (progress stepper). It inherits a decision from its parent {result.issues.epic ? <IssueLink issueKey={result.issues.epic} /> : 'epic'}.
