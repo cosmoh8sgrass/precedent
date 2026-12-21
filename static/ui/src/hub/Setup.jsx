@@ -23,6 +23,8 @@ function SampleData({ go }) {
         setError(failure.message);
       }
     );
+    // Shows the guide again after a reload, for as long as the sample scenario exists.
+    call('sample.status').then(({ scenario }) => setResult((current) => current || scenario), () => {});
   }, []);
 
   async function run(action) {

@@ -77,8 +77,7 @@ async function accessFor(actor) {
     viewer: asUser ? null : actor,
     async check(key) {
       if (asUser || !actor) return;
-      const issue = await getIssue(key);
-      if (!(await canBrowse(actor, { issueId: issue.id }))) {
+      if (!(await canBrowse(actor, { issueKey: key }))) {
         throw Object.assign(new Error(`${key} is not visible to the person asking`), { status: 404 });
       }
     },
@@ -272,6 +271,7 @@ export async function supersede(payload, context) {
   return guarded('supersede decision', payload, context, async ({ actor, site }) => {
     const id = repo.parseDecisionId(payload.decisionKey);
     if (!id) throw new InputError('Give the key of the decision being replaced, such as PRC-12.');
+    const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
     const successor = await supersedeDecision(
       id,
       {
@@ -280,7 +280,7 @@ export async function supersede(payload, context) {
         rationale: payload.rationale,
         alternatives: payload.alternativesConsidered,
         watchTerms: payload.watchTerms,
-        sourceType: 'agent',
+        sourceType: viaMcp ? 'mcp' : 'agent',
       },
       actor
     );

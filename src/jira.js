@@ -145,18 +145,14 @@ export async function whoAmI() {
  * request arrives without a usable user token, so the app never shows someone work that Jira
  * itself would hide from them.
  */
-export async function canBrowse(accountId, { issueId = null, projectId = null }) {
-  if (!accountId || (!issueId && !projectId)) return false;
-  const scope = issueId ? { issues: [Number(issueId)] } : { projects: [Number(projectId)] };
-  const response = await api.asApp().requestJira(route`/rest/api/3/permissions/check`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accountId, projectPermissions: [{ permissions: ['BROWSE_PROJECTS'], ...scope }] }),
-  });
-  const data = await readJson(response, 'Checking permissions');
-  const granted = (data.projectPermissions || []).find((p) => p.permission === 'BROWSE_PROJECTS');
-  const allowed = (issueId ? granted?.issues : granted?.projects) || [];
-  return allowed.map(String).includes(String(issueId || projectId));
+export async function canBrowse(accountId, { issueKey = null, projectKey = null }) {
+  if (!accountId || (!issueKey && !projectKey)) return false;
+  const params = new URLSearchParams({ accountId, maxResults: '5' });
+  if (issueKey) params.set('issueKey', issueKey);
+  else params.set('projectKey', projectKey);
+  const response = await api.asApp().requestJira(route`/rest/api/3/user/viewissue/search?${params}`, { headers: { Accept: 'application/json' } });
+  const people = await readJson(response, 'Checking who can see this');
+  return (people || []).some((person) => person.accountId === accountId);
 }
 
 export const text = (value) => ({ type: 'text', text: value });

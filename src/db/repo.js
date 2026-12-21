@@ -88,33 +88,44 @@ async function attachAnchors(decisions) {
 
 export async function insertDecision(input) {
   const timestamp = now();
-  const rows = await query(
-    `INSERT INTO decisions
-      (title, statement, rationale, alternatives, consequences, status, watch_terms, tags, deciders, decided_at,
-       review_by, source_type, source_ref, source_url, created_by, created_at, updated_at, seq, is_sample)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    [
-      input.title,
-      input.statement,
-      input.rationale || null,
-      JSON.stringify(input.alternatives || []),
-      input.consequences || null,
-      input.status || 'accepted',
-      JSON.stringify(input.watchTerms || []),
-      JSON.stringify(input.tags || []),
-      JSON.stringify(input.deciders || []),
-      input.decidedAt || timestamp,
-      input.reviewBy || null,
-      input.sourceType || 'manual',
-      input.sourceRef || null,
-      input.sourceUrl || null,
-      input.createdBy || null,
-      timestamp,
-      timestamp,
-      input.isSample ? 1 : 0,
-    ]
-  );
-  const id = rows.insertId;
+  const values = [
+    input.title,
+    input.statement,
+    input.rationale || null,
+    JSON.stringify(input.alternatives || []),
+    input.consequences || null,
+    input.status || 'accepted',
+    JSON.stringify(input.watchTerms || []),
+    JSON.stringify(input.tags || []),
+    JSON.stringify(input.deciders || []),
+    input.decidedAt || timestamp,
+    input.reviewBy || null,
+    input.sourceType || 'manual',
+    input.sourceRef || null,
+    input.sourceUrl || null,
+    input.createdBy || null,
+    timestamp,
+    timestamp,
+    input.isSample ? 1 : 0,
+  ];
+
+  // The id is the number people see and quote (PRC-12), so it is handed out here, one after
+  // another. The database's own counter jumps by tens of thousands between its servers.
+  let id = null;
+  for (let attempt = 0; attempt < 6 && id === null; attempt += 1) {
+    const [{ next }] = await query('SELECT COALESCE(MAX(id), 0) + 1 AS next FROM decisions');
+    const rows = await query(
+      `INSERT IGNORE INTO decisions
+        (id, title, statement, rationale, alternatives, consequences, status, watch_terms, tags, deciders, decided_at,
+         review_by, source_type, source_ref, source_url, created_by, created_at, updated_at, seq, is_sample)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [Number(next), ...values]
+    );
+    // Nothing inserted means someone else recorded a decision at the same moment and took the number.
+    if (rows.affectedRows === 1) id = Number(next);
+  }
+  if (id === null) throw new Error('Could not allocate a decision number');
+
   await replaceAnchors(id, input.anchors || []);
   return getDecision(id);
 }
@@ -384,6 +395,11 @@ export async function counts() {
 export async function deleteSampleData() {
   const rows = await query('SELECT id FROM decisions WHERE is_sample = 1');
   for (const row of rows) await deleteDecision(row.id);
-  await query("DELETE FROM candidates WHERE source_ref LIKE 'sample:%'");
-  return rows.length;
+  return rows.map((row) => row.id);
+}
+
+export async function deleteCandidatesForIssues(issueIds) {
+  const ids = issueIds.map(String).filter(Boolean);
+  if (!ids.length) return;
+  await query(`DELETE FROM candidates WHERE issue_id IN (${placeholders(ids)})`, ids);
 }

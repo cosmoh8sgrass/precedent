@@ -1,9 +1,15 @@
 import api, { route } from '@forge/api';
+import { kvs } from '@forge/kvs';
 import * as repo from './db/repo.js';
 import { createDecision, supersedeDecision, InputError } from './decisions.js';
+import { removeDecisions } from './graph/connector.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
 import { addComment, createIssue, doc, getProject, linkIssues, needsConsent, paragraph, text } from './jira.js';
 import { getSite, issueUrl } from './site.js';
+
+// Where the sample scenario was created, so its guide stays on the Setup page and its inbox
+// entries can be removed with it.
+const SCENARIO_KEY = 'sample:scenario';
 
 const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
 const daysAhead = (days) => new Date(Date.now() + days * 86400000).toISOString();
@@ -262,13 +268,32 @@ export async function loadSampleData({ projectKey, actor }) {
     });
   }
 
+  const names = ['savedCards', 'sessionStore', 'analytics', 'stepper', 'confirmation'];
   const keys = { epic: epic?.key || null };
-  for (const name of ['savedCards', 'sessionStore', 'analytics', 'stepper', 'confirmation']) keys[name] = issues[name].key;
-  return { project: { key: project.key, name: project.name }, decisions: created.length, issues: keys };
+  for (const name of names) keys[name] = issues[name].key;
+  const scenario = {
+    project: { key: project.key, name: project.name },
+    decisions: created.length,
+    issues: keys,
+    issueIds: names.map((name) => String(issues[name].id)),
+  };
+  await kvs.set(SCENARIO_KEY, scenario);
+  return scenario;
+}
+
+export async function sampleScenario() {
+  return (await kvs.get(SCENARIO_KEY)) || null;
 }
 
 export async function clearSampleData() {
-  return { removed: await repo.deleteSampleData() };
+  const scenario = await sampleScenario();
+  if (scenario) {
+    await repo.deleteCandidatesForIssues(scenario.issueIds || []);
+    await kvs.delete(SCENARIO_KEY);
+  }
+  const ids = await repo.deleteSampleData();
+  await removeDecisions(ids);
+  return { removed: ids.length };
 }
 
 /** Lists spaces the current user can create work in, for the sample-data picker. */

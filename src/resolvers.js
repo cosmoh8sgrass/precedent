@@ -15,7 +15,7 @@ import {
   resolveScope,
   supersedeDecision,
 } from './decisions.js';
-import { loadSampleData, clearSampleData, listWritableProjects } from './seed.js';
+import { loadSampleData, clearSampleData, listWritableProjects, sampleScenario } from './seed.js';
 import { AGENT_KEY, AGENT_NAME, appIds, getSettings, rememberSite, saveSettings } from './site.js';
 
 const resolver = new Resolver();
@@ -198,6 +198,8 @@ define('people.lookup', async ({ ids }) => ({ people: await getUsers(Array.isArr
 define('projects.list', async () => ({ projects: await listWritableProjects() }));
 
 define('sample.load', async ({ projectKey }, context) => loadSampleData({ projectKey, actor: context.accountId, cloudId: context.cloudId }));
+
+define('sample.status', async () => ({ scenario: await sampleScenario() }));
 
 define('sample.clear', async () => clearSampleData());
 

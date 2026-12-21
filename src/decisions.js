@@ -97,7 +97,7 @@ export async function resolveScope(scopeText, { asUser = true, viewer = null, fa
     if (/^[A-Z][A-Z0-9_]*-\d+$/i.test(body)) {
       try {
         const issue = await getIssue(body.toUpperCase(), { asUser });
-        if (await visible({ issueId: issue.id })) anchors.push({ kind: 'issue', ref: issue.id, label: issue.key });
+        if (await visible({ issueKey: issue.key })) anchors.push({ kind: 'issue', ref: issue.id, label: issue.key });
         else unresolved.push(value);
       } catch (error) {
         if (needsConsent(error)) throw error;
@@ -108,7 +108,7 @@ export async function resolveScope(scopeText, { asUser = true, viewer = null, fa
     if (/^[A-Z][A-Z0-9_]{1,9}$/i.test(body)) {
       try {
         const project = await getProject(body.toUpperCase(), { asUser });
-        if (await visible({ projectId: project.id })) anchors.push({ kind: 'project', ref: String(project.id), label: `${project.name} (${project.key})` });
+        if (await visible({ projectKey: project.key })) anchors.push({ kind: 'project', ref: String(project.id), label: `${project.name} (${project.key})` });
         else unresolved.push(value);
       } catch (error) {
         if (needsConsent(error)) throw error;

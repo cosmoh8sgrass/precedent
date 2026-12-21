@@ -177,6 +177,7 @@ const handlers = {
   'scope.resolve': ({ text }) => (issues[text.toUpperCase()] ? { anchors: [{ kind: 'issue', ref: issues[text.toUpperCase()].id, label: text.toUpperCase() }], unresolved: [] } : { anchors: [], unresolved: [text] }),
   'people.lookup': ({ ids }) => ({ people: Object.fromEntries(ids.map((id) => [id, { name: 'Cosmo', avatar: null }])) }),
   'sample.load': () => ({ project: { key: 'TD', name: 'Tally Dev' }, decisions: 7, issues: { epic: 'TD-41', savedCards: 'TD-42', sessionStore: 'TD-43', analytics: 'TD-44', stepper: 'TD-45', confirmation: 'TD-46' } }),
+  'sample.status': () => ({ scenario: null }),
   'sample.clear': () => ({ removed: 7 }),
 };
 
