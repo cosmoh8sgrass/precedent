@@ -42,7 +42,8 @@ export function suggestTitle(excerpt) {
     .replace(/^\s*(we|i|team|the team)(?:['’]ve| have| has)?\s+(decided|agreed|concluded)\s+(to|that|on)?\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const firstClause = cleaned.split(/\s[—–-]\s|;|\. /)[0] || cleaned;
+  // The reason belongs in the record's "why", so the title ends where the reason starts.
+  const firstClause = cleaned.split(/\s[—–-]\s|;|\. |,?\s+(?:so that|so|because|since)\s/i)[0] || cleaned;
   const title = truncate(firstClause, 90).replace(/[.,;:]+$/, '');
   return title.charAt(0).toUpperCase() + title.slice(1);
 }

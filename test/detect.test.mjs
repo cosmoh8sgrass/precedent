@@ -37,6 +37,14 @@ test('the suggested title drops the lead-in and keeps the substance', () => {
   assert.equal(suggestTitle('Decision: going with at-least-once delivery.'), 'Going with at-least-once delivery');
 });
 
+test('a suggested title stops before the reason', () => {
+  assert.equal(
+    suggestTitle('We decided to keep card data out of our systems entirely and tokenise with the payment provider vault, so card numbers never reach our servers and the yearly audit stays small.'),
+    'Keep card data out of our systems entirely and tokenise with the payment provider vault'
+  );
+  assert.equal(suggestTitle('Going with one queue because two were never in step.'), 'Going with one queue');
+});
+
 test('a decision word in the middle of an ordinary sentence is not a decision', () => {
   for (const text of [
     'This change improves decision-making for the whole support team.',

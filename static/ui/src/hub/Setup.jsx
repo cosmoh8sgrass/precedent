@@ -55,7 +55,7 @@ function SampleData({ go, setInboxCount }) {
         See it working in a minute
       </h3>
       <p>
-        Creates a small, realistic scenario in a space you choose: a checkout rebuild with eight recorded decisions and six new work items, four of which run into a decision. Sample work items are real Jira work items; sample decisions are marked and can be removed in one click.
+        Creates a small, realistic scenario in a space you choose: a checkout rebuild with eight recorded decisions and an epic with six work items under it, four of which run into a decision. Sample work items are real Jira work items; sample decisions are marked and can be removed in one click.
       </p>
       {error ? (
         <Banner tone="danger" icon="warning" title="That did not work">
@@ -231,9 +231,9 @@ function Agents({ boot, canAsk }) {
               </button>
             ))}
           </div>
-        ) : (
+        ) : canAsk === false ? (
           <p className="muted">Rovo is not turned on for this site. Everything else in Precedent works without it.</p>
-        )}
+        ) : null}
       </section>
 
       <section className="card setup-card">

@@ -5,10 +5,11 @@ import { Banner, Button, Icon, Mark, Spinner, StateLozenge, StatusLozenge, Term,
 
 // Decisions that reach a work item through a relationship are the ones people do not expect, so
 // they are listed in full. Site-wide and space-wide decisions apply to everything and stay folded.
-const INHERITED = ['direct', 'parent', 'blocker', 'goal', 'linked', 'component', 'label'];
+const INHERITED = ['parent', 'blocker', 'goal', 'linked', 'component', 'label'];
 const IN_FORCE = ['applies', 'acknowledged', 'clear'];
 const GROUPS = [
   { id: 'attention', title: 'Needs a decision from you', test: (item) => item.state === 'conflict' || item.state === 'flagged' },
+  { id: 'direct', title: 'Recorded on this work item', test: (item) => IN_FORCE.includes(item.state) && item.via[0].kind === 'direct' },
   { id: 'inherited', title: 'Inherited through the graph', test: (item) => IN_FORCE.includes(item.state) && INHERITED.includes(item.via[0].kind) },
   { id: 'standing', title: 'Standing decisions', folded: true, test: (item) => IN_FORCE.includes(item.state) && !INHERITED.includes(item.via[0].kind) },
   { id: 'suggested', title: 'Possibly related', test: (item) => item.state === 'suggested' },

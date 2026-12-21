@@ -60,7 +60,8 @@ function useRoute() {
 export default function Hub({ boot }) {
   const { pathname, go } = useRoute();
   const [inboxCount, setInboxCount] = useState(boot.counts.inbox);
-  const [canAsk, setCanAsk] = useState(false);
+  // null until the bridge answers, so nothing claims Rovo is off while the answer is still on its way
+  const [canAsk, setCanAsk] = useState(null);
   const route = useMemo(() => parseRoute(pathname), [pathname]);
 
   useEffect(() => {

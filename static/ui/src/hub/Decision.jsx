@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { askAgent, call, notify } from '../api.js';
-import { AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Spinner, StatusLozenge, Term, VerdictLozenge, ago, fullDate, usePeople, useResolver } from '../ui.jsx';
+import { AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Spinner, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, usePeople, useResolver } from '../ui.jsx';
 
 const SOURCE_LABEL = {
   manual: 'Recorded by hand',
@@ -213,7 +213,7 @@ export default function Decision({ id, go, canAsk }) {
         </Banner>
       ) : null}
       {decision.reviewDue ? (
-        <Banner tone="warning" icon="clock" title={`Review was due ${ago(decision.reviewBy)}`}>
+        <Banner tone="warning" icon="clock" title={`Review was due ${daysAgo(decision.reviewBy)}`}>
           Check that this still holds. Edit it to set a new review date, or supersede it if the team has moved on.
         </Banner>
       ) : null}
@@ -300,7 +300,7 @@ export default function Decision({ id, go, canAsk }) {
             <dl className="facts">
               <dt>Decided</dt>
               <dd>
-                {fullDate(decision.decidedAt)} <span className="muted">({ago(decision.decidedAt)})</span>
+                {fullDate(decision.decidedAt)} <span className="muted">({daysAgo(decision.decidedAt)})</span>
               </dd>
               {decision.deciders.length ? (
                 <>

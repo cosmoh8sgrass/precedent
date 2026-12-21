@@ -1662,7 +1662,8 @@ button {
   gap: 2px;
 }
 
-.status-list .lozenge {
+.status-list .lozenge,
+.checks .lozenge {
   justify-self: start;
 }
 

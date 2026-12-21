@@ -54,8 +54,8 @@ const STORIES = [
     name: 'cache',
     summary: 'Cache delivery estimates in a key-value store',
     paragraphs: [
-      'Delivery estimates are slow to compute and are shown on every checkout page view. Cache them in a key-value store with a ten-minute expiry.',
-      'The relational database stays the source of truth. The cache holds nothing that cannot be rebuilt and can be dropped at any time.',
+      'Delivery estimates are slow to compute and are shown on every checkout page view. Cache them in a key-value store and refresh them every quarter of an hour.',
+      'The relational database stays the source of truth. The cache holds nothing that cannot be rebuilt and can be emptied at any time.',
     ],
   },
   {

@@ -68,7 +68,7 @@ export default function Check({ go, canAsk }) {
           <Icon name="watch" />
           Check a plan before you start
         </h3>
-        <p>Describe what you are about to build or change. Precedent compares it with every decision in force and shows the ones it runs into.</p>
+        <p>Describe what you are about to build or change. Precedent compares it with every current decision and shows the ones it runs into.</p>
         <textarea
           value={plan}
           onChange={(event) => setPlan(event.target.value)}
@@ -147,7 +147,7 @@ export default function Check({ go, canAsk }) {
             </ul>
           ) : null}
           <p className="hint">
-            Checked “{checked.length > 90 ? `${checked.slice(0, 90)}…` : checked}” against {result.checkedAgainst} decision{result.checkedAgainst === 1 ? '' : 's'} in force. This is a wording match on each decision&apos;s watch terms and text{canAsk ? '; the agent reads the meaning.' : '.'}
+            Checked “{checked.length > 90 ? `${checked.slice(0, 90)}…` : checked}” against {result.checkedAgainst} current decision{result.checkedAgainst === 1 ? '' : 's'}. This is a wording match on each decision&apos;s watch terms and text{canAsk ? '; the agent reads the meaning.' : '.'}
           </p>
         </div>
       ) : null}

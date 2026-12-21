@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AnchorChip, Banner, Button, Empty, Icon, Spinner, StatusLozenge, ago, useResolver } from '../ui.jsx';
+import { AnchorChip, Banner, Button, Empty, Icon, Spinner, StatusLozenge, daysAgo, useResolver } from '../ui.jsx';
 
 const FILTERS = [
   { id: 'active', label: 'In force', test: (d) => d.status === 'accepted' },
@@ -121,7 +121,7 @@ export default function Decisions({ go }) {
                         Watches {decision.watchTerms.length} term{decision.watchTerms.length > 1 ? 's' : ''}
                       </span>
                     ) : null}
-                    <span className="muted meta-item">Decided {ago(decision.decidedAt)}</span>
+                    <span className="muted meta-item">Decided {daysAgo(decision.decidedAt)}</span>
                   </span>
                 </span>
                 <Pressure pressure={data.pressure[decision.id]} reviewDue={decision.reviewDue} />

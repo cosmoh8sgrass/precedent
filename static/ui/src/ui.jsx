@@ -318,6 +318,17 @@ export function ago(iso) {
   return say(Math.round(abs / (365 * DAY)), 'year');
 }
 
+/** For a calendar date with no time of day: a decision dated today was not decided "11 hours ago". */
+export function daysAgo(iso) {
+  if (!iso) return '';
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(new Date(iso))) / DAY);
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days === -1) return 'tomorrow';
+  return ago(iso);
+}
+
 export const fullDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
 
 const VIA_TEXT = {
