@@ -1,7 +1,6 @@
-import api, { route } from '@forge/api';
+import api, { getAppContext, route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 
-export const APP_ID = 'da4192a5-dc2d-414c-bf1b-1081ff07d1a9';
 export const AGENT_KEY = 'precedent-agent';
 export const AGENT_NAME = 'Precedent';
 
@@ -17,21 +16,21 @@ export const DEFAULT_SETTINGS = {
   detectDecisions: true,
 };
 
+/** Ids of the running app and environment. Every link into the app is built from them. */
+export function appIds() {
+  const app = getAppContext();
+  return { appId: app.appAri.appId, environmentId: app.environmentAri.environmentId };
+}
+
 let cachedSite = null;
 
-/** Remembers where the app lives so background functions can build links back to it. */
-export async function rememberSite({ siteUrl, environmentId, cloudId }) {
-  const next = { baseUrl: siteUrl || null, environmentId: environmentId || null, cloudId: cloudId || null };
-  if (cachedSite && cachedSite.baseUrl === next.baseUrl && cachedSite.environmentId === next.environmentId && cachedSite.cloudId === next.cloudId) {
-    return;
-  }
+/** Remembers the site address so background functions can build links back to it. */
+export async function rememberSite({ siteUrl, cloudId }) {
+  const next = { baseUrl: siteUrl || null, cloudId: cloudId || null };
+  if (cachedSite && (!next.baseUrl || cachedSite.baseUrl === next.baseUrl) && (!next.cloudId || cachedSite.cloudId === next.cloudId)) return;
   const stored = (await kvs.get(SITE_KEY)) || {};
-  const merged = {
-    baseUrl: next.baseUrl || stored.baseUrl || null,
-    environmentId: next.environmentId || stored.environmentId || null,
-    cloudId: next.cloudId || stored.cloudId || null,
-  };
-  if (JSON.stringify(merged) !== JSON.stringify(stored)) await kvs.set(SITE_KEY, merged);
+  const merged = { baseUrl: next.baseUrl || stored.baseUrl || null, cloudId: next.cloudId || stored.cloudId || null };
+  if (merged.baseUrl !== stored.baseUrl || merged.cloudId !== stored.cloudId) await kvs.set(SITE_KEY, merged);
   cachedSite = merged;
 }
 
@@ -53,8 +52,8 @@ export async function getSite() {
 
 export function hubUrl(site, path = '') {
   if (!site?.baseUrl) return null;
-  const root = site.environmentId ? `${site.baseUrl}/jira/apps/${APP_ID}/${site.environmentId}` : `${site.baseUrl}/jira/apps/${APP_ID}`;
-  return path && site.environmentId ? `${root}/${path}` : root;
+  const { appId, environmentId } = appIds();
+  return `${site.baseUrl}/jira/apps/${appId}/${environmentId}${path ? `/${path}` : ''}`;
 }
 
 export const decisionUrl = (site, id) => hubUrl(site, `decision/${id}`);

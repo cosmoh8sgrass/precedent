@@ -1,7 +1,7 @@
 import api, { route } from '@forge/api';
 import { adfToText } from './util/text.js';
 
-const ISSUE_FIELDS = 'summary,description,project,parent,issuelinks,labels,components,issuetype,status,assignee,reporter,updated';
+const ISSUE_FIELDS = 'summary,description,project,parent,issuelinks,labels,components,issuetype,status,assignee,reporter,created,updated';
 
 const client = (asUser) => (asUser ? api.asUser() : api.asApp());
 
@@ -47,6 +47,7 @@ function simplifyIssue(raw) {
     links,
     assignee: f.assignee?.accountId || null,
     reporter: f.reporter?.accountId || null,
+    created: f.created || null,
     updated: f.updated || null,
   };
 }

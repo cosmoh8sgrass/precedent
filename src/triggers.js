@@ -7,6 +7,8 @@ import { syncAll } from './graph/connector.js';
 import { adfToText } from './util/text.js';
 import { decisionUrl, getSettings, getSite, issueUrl, rememberSite } from './site.js';
 
+const NEWBORN_MS = 15000;
+
 const cloudIdFrom = (context) => context?.installContext?.split('/').pop() || context?.cloudId || null;
 
 // One line per background run, with keys and counts only, so `forge logs` shows what happened
@@ -53,12 +55,17 @@ export async function onIssueEvent(event, context) {
     if (changed.length && !changed.some((field) => relevant.includes(field))) worthChecking = false;
   }
 
-  const evaluation = worthChecking ? await evaluateIssue({ issueIdOrKey: issueRef, cloudId, asUser: false }) : null;
+  // The event carries no description, so the work item is read once and shared below.
+  const issue = worthChecking || (settings.detectDecisions && created) ? await getIssue(issueRef) : null;
+
+  // Jira follows every "created" with an "updated" a few milliseconds later. The created run
+  // already checks the item; letting both run would split one warning into two comments.
+  if (worthChecking && !created && issue.created && Date.now() - Date.parse(issue.created) < NEWBORN_MS) worthChecking = false;
+
+  const evaluation = worthChecking ? await evaluateIssue({ issueIdOrKey: issueRef, cloudId, asUser: false, issue }) : null;
 
   let captured = false;
   if (settings.detectDecisions && created) {
-    // The event carries no description, so read the work item (reusing the copy just fetched).
-    const issue = evaluation?.issue || (await getIssue(issueRef));
     captured = await captureCandidate({
       text: issue.description,
       sourceType: 'jira_issue',

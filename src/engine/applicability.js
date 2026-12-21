@@ -86,8 +86,8 @@ const STATE_ORDER = { conflict: 0, flagged: 1, applies: 2, acknowledged: 3, clea
  * of their watch terms, or reads like them (BM25), because the dangerous conflicts are the
  * ones nobody thought to link.
  */
-export async function evaluateIssue({ issueIdOrKey, cloudId, asUser = false }) {
-  const issue = await getIssue(issueIdOrKey, { asUser });
+export async function evaluateIssue({ issueIdOrKey, cloudId, asUser = false, issue: known = null }) {
+  const issue = known || (await getIssue(issueIdOrKey, { asUser }));
   const { sources, context } = await collectSources(issue, cloudId, asUser);
 
   const [anchors, active, checks] = await Promise.all([

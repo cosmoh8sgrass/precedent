@@ -1928,3 +1928,12 @@ button {
 .p-fold + ul {
   margin-top: 6px;
 }
+
+/* Grid children default to min-width:auto, which lets long inputs push past the card edge. */
+.editor-side > *,
+.detail-side > *,
+.field,
+.scope,
+.scope-add > * {
+  min-width: 0;
+}

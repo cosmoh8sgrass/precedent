@@ -16,7 +16,7 @@ import {
   supersedeDecision,
 } from './decisions.js';
 import { loadSampleData, clearSampleData, listWritableProjects } from './seed.js';
-import { AGENT_KEY, AGENT_NAME, APP_ID, getSettings, rememberSite, saveSettings } from './site.js';
+import { AGENT_KEY, AGENT_NAME, appIds, getSettings, rememberSite, saveSettings } from './site.js';
 
 const resolver = new Resolver();
 
@@ -29,7 +29,7 @@ function define(name, handler) {
     try {
       const { context } = request;
       await ensureSchema();
-      await rememberSite({ siteUrl: context.siteUrl, environmentId: context.environmentId, cloudId: context.cloudId });
+      await rememberSite({ siteUrl: context.siteUrl, cloudId: context.cloudId });
       return { ok: true, data: await handler(request.payload || {}, context) };
     } catch (error) {
       if (error instanceof InputError) return { ok: false, error: error.message };
@@ -47,18 +47,19 @@ const requireId = (value) => {
 
 define('bootstrap', async (_payload, context) => {
   const [counts, settings, connector] = await Promise.all([repo.counts(), getSettings(), connectionStatus()]);
+  const { appId, environmentId } = appIds();
   return {
     me: context.accountId,
     cloudId: context.cloudId,
     siteUrl: context.siteUrl,
-    appId: APP_ID,
-    environmentId: context.environmentId,
+    appId,
+    environmentId,
     environmentType: context.environmentType,
     moduleType: context.extension?.type || null,
     issue: context.extension?.issue || null,
     project: context.extension?.project || null,
     agent: { key: AGENT_KEY, name: AGENT_NAME },
-    mcpUrl: `https://mcp.atlassian.com/forge/${APP_ID}`,
+    mcpUrl: `https://mcp.atlassian.com/forge/${appId}`,
     counts,
     settings,
     connector,
