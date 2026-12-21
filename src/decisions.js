@@ -1,5 +1,5 @@
 import * as repo from './db/repo.js';
-import { getIssue, getProject, searchIssues } from './jira.js';
+import { canBrowse, getIssue, getProject, needsConsent, searchIssues } from './jira.js';
 import { governedWork, spaceWork } from './graph/twg.js';
 import { pushDecisions, removeDecisions } from './graph/connector.js';
 import { parseList, truncate } from './util/text.js';
@@ -75,9 +75,11 @@ export function normalizeDecision(raw, { partial = false } = {}) {
  * Turns the loose scope text an agent or a person types ("PAY-12, project PAY, label:payments,
  * everyone") into anchors with stable ids, so a moved or renamed issue stays attached.
  */
-export async function resolveScope(scopeText, { asUser = true, fallbackIssue = null } = {}) {
+export async function resolveScope(scopeText, { asUser = true, viewer = null, fallbackIssue = null } = {}) {
   const anchors = [];
   const unresolved = [];
+  // Reading as the app sees everything, so the person asking is checked against Jira separately.
+  const visible = async (target) => asUser || !viewer || canBrowse(viewer, target);
   for (const token of parseList(scopeText)) {
     const value = token.trim();
     if (/^(global|everyone|all|org|organisation|organization|company)$/i.test(value)) {
@@ -95,8 +97,10 @@ export async function resolveScope(scopeText, { asUser = true, fallbackIssue = n
     if (/^[A-Z][A-Z0-9_]*-\d+$/i.test(body)) {
       try {
         const issue = await getIssue(body.toUpperCase(), { asUser });
-        anchors.push({ kind: 'issue', ref: issue.id, label: issue.key });
-      } catch {
+        if (await visible({ issueId: issue.id })) anchors.push({ kind: 'issue', ref: issue.id, label: issue.key });
+        else unresolved.push(value);
+      } catch (error) {
+        if (needsConsent(error)) throw error;
         unresolved.push(value);
       }
       continue;
@@ -104,8 +108,10 @@ export async function resolveScope(scopeText, { asUser = true, fallbackIssue = n
     if (/^[A-Z][A-Z0-9_]{1,9}$/i.test(body)) {
       try {
         const project = await getProject(body.toUpperCase(), { asUser });
-        anchors.push({ kind: 'project', ref: String(project.id), label: `${project.name} (${project.key})` });
-      } catch {
+        if (await visible({ projectId: project.id })) anchors.push({ kind: 'project', ref: String(project.id), label: `${project.name} (${project.key})` });
+        else unresolved.push(value);
+      } catch (error) {
+        if (needsConsent(error)) throw error;
         unresolved.push(value);
       }
       continue;
@@ -250,7 +256,8 @@ async function reachOf(decision, cloudId) {
         source = 'jira';
         try {
           items = (await searchIssues(`parent = ${anchor.ref} ORDER BY updated DESC`, { max: 25 })).map((i) => ({ ...i, relation: 'child' }));
-        } catch {
+        } catch (error) {
+          if (needsConsent(error)) throw error;
           items = [];
         }
       }
@@ -261,7 +268,8 @@ async function reachOf(decision, cloudId) {
         source = 'jira';
         try {
           items = await searchIssues(`project = ${anchor.ref} ORDER BY updated DESC`, { max: 25 });
-        } catch {
+        } catch (error) {
+          if (needsConsent(error)) throw error;
           items = [];
         }
       }
@@ -270,7 +278,8 @@ async function reachOf(decision, cloudId) {
       try {
         const jql = `${anchor.kind === 'label' ? 'labels' : 'component'} = "${anchor.ref.replace(/"/g, '')}" ORDER BY updated DESC`;
         groups.push({ anchor, items: (await searchIssues(jql, { max: 25 })).map((i) => ({ ...i, relation: `has this ${anchor.kind}` })) });
-      } catch {
+      } catch (error) {
+        if (needsConsent(error)) throw error;
         groups.push({ anchor, items: [] });
       }
     } else {
@@ -280,17 +289,20 @@ async function reachOf(decision, cloudId) {
   return { source, groups };
 }
 
-export async function decisionDetail(id, { cloudId } = {}) {
+export async function decisionDetail(id, { cloudId, withReach = true } = {}) {
   const decision = await repo.getDecision(id);
   if (!decision) return null;
   const [lineage, checks, events, reach] = await Promise.all([
     lineageOf(decision),
     repo.checksForDecision(id),
     repo.eventsForDecision(id),
-    reachOf(decision, cloudId).catch((error) => {
-      console.warn('Could not compute reach', error?.message || error);
-      return { source: 'jira', groups: [] };
-    }),
+    withReach
+      ? reachOf(decision, cloudId).catch((error) => {
+          if (needsConsent(error)) throw error;
+          console.warn('Could not compute reach', error?.message || error);
+          return { source: 'jira', groups: [] };
+        })
+      : null,
   ]);
   return { decision, lineage, checks, events, reach };
 }

@@ -1,7 +1,7 @@
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
-import { getComments, getIssue } from './jira.js';
+import { canBrowse, getComments, getIssue, whoAmI } from './jira.js';
 import { InputError, createDecision, decisionDetail, recordCheck, resolveScope, supersedeDecision } from './decisions.js';
 import { findWatchTerms, rank, truncate } from './util/text.js';
 import { decisionUrl, getSite, issueUrl, rememberSite } from './site.js';
@@ -59,14 +59,30 @@ async function guarded(name, payload, context, handler) {
   }
 }
 
-async function asUserOrApp(read) {
-  // Chat and MCP calls carry a user; automation-triggered agents may not.
+/**
+ * Decides how this call may read Jira. Chat and MCP calls normally carry a user token, and then
+ * everything is read as that person. When there is none (an automation run, or someone who has
+ * not granted the app access yet) reads happen as the app, and `check` first confirms with Jira
+ * that the person asking may see the work item, so the agent cannot be used to peek at hidden work.
+ */
+async function accessFor(actor) {
+  let asUser = false;
   try {
-    return await read(true);
-  } catch (error) {
-    if (error?.status === 404 || error?.status === 403) throw error;
-    return read(false);
+    asUser = Boolean(await whoAmI());
+  } catch {
+    asUser = false;
   }
+  return {
+    asUser,
+    viewer: asUser ? null : actor,
+    async check(key) {
+      if (asUser || !actor) return;
+      const issue = await getIssue(key);
+      if (!(await canBrowse(actor, { issueId: issue.id }))) {
+        throw Object.assign(new Error(`${key} is not visible to the person asking`), { status: 404 });
+      }
+    },
+  };
 }
 
 function searchIn(decisions, text, limit) {
@@ -103,7 +119,7 @@ export async function getDecision(payload, context) {
   return guarded('get decision', payload, context, async ({ site, cloudId }) => {
     const id = repo.parseDecisionId(payload.decisionKey);
     if (!id) throw new InputError('Give a decision key such as PRC-12.');
-    const detail = await decisionDetail(id, { cloudId });
+    const detail = await decisionDetail(id, { cloudId, withReach: false });
     if (!detail) throw new InputError(`No decision ${repo.decisionKey(id)} exists.`);
     const { decision, lineage, checks } = detail;
     return {
@@ -123,10 +139,12 @@ export async function getDecision(payload, context) {
 }
 
 export async function getApplicableDecisions(payload, context) {
-  return guarded('get applicable decisions', payload, context, async ({ site, cloudId }) => {
+  return guarded('get applicable decisions', payload, context, async ({ actor, site, cloudId }) => {
     const key = issueFrom(payload);
     if (!key) throw new InputError('Give a work item key such as PAY-142, or open the agent on a work item.');
-    const evaluation = await asUserOrApp((asUser) => evaluateIssue({ issueIdOrKey: key, cloudId, asUser }));
+    const access = await accessFor(actor);
+    await access.check(key);
+    const evaluation = await evaluateIssue({ issueIdOrKey: key, cloudId, asUser: access.asUser });
     return {
       ok: true,
       workItem: {
@@ -156,10 +174,12 @@ export async function getApplicableDecisions(payload, context) {
 }
 
 export async function getWorkItemDiscussion(payload, context) {
-  return guarded('get work item discussion', payload, context, async ({ site }) => {
+  return guarded('get work item discussion', payload, context, async ({ actor, site }) => {
     const key = issueFrom(payload);
     if (!key) throw new InputError('Give a work item key such as PAY-142, or open the agent on a work item.');
-    const [issue, comments] = await asUserOrApp((asUser) => Promise.all([getIssue(key, { asUser }), getComments(key, { asUser, max: 40 })]));
+    const access = await accessFor(actor);
+    await access.check(key);
+    const [issue, comments] = await Promise.all([getIssue(key, { asUser: access.asUser }), getComments(key, { asUser: access.asUser, max: 40 })]);
     return {
       ok: true,
       workItem: { key: issue.key, summary: issue.summary, description: truncate(issue.description, 3000), status: issue.status, url: issueUrl(site, issue.key) },
@@ -209,15 +229,17 @@ export async function checkProposal(payload, context) {
 export async function recordDecision(payload, context) {
   return guarded('record decision', payload, context, async ({ actor, site }) => {
     const sourceKey = issueFrom({ issueKey: payload.sourceWorkItemKey, context: payload.context });
+    const access = await accessFor(actor);
     let sourceIssue = null;
     if (sourceKey) {
       try {
-        sourceIssue = await asUserOrApp((asUser) => getIssue(sourceKey, { asUser }));
+        await access.check(sourceKey);
+        sourceIssue = await getIssue(sourceKey, { asUser: access.asUser });
       } catch {
         sourceIssue = null;
       }
     }
-    const { anchors, unresolved } = await asUserOrApp((asUser) => resolveScope(payload.appliesTo, { asUser, fallbackIssue: sourceIssue }));
+    const { anchors, unresolved } = await resolveScope(payload.appliesTo, { asUser: access.asUser, viewer: access.viewer, fallbackIssue: sourceIssue });
     const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
     const decision = await createDecision(
       {
@@ -274,7 +296,9 @@ export async function logCheck(payload, context) {
     if (!decisionId) throw new InputError('Give the decision key the check is about, such as PRC-12.');
     const verdict = { conflict: 'conflicts', conflicts: 'conflicts', complies: 'complies', compliant: 'complies', ok: 'complies' }[String(payload.verdict || '').toLowerCase()];
     if (!verdict) throw new InputError('Verdict must be "conflicts" or "complies".');
-    const issue = await asUserOrApp((asUser) => getIssue(key, { asUser }));
+    const access = await accessFor(actor);
+    await access.check(key);
+    const issue = await getIssue(key, { asUser: access.asUser });
     const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
     const decision = await recordCheck({ decisionId, issue, verdict, source: viaMcp ? 'mcp' : 'agent', explanation: payload.explanation, actor });
     return { ok: true, logged: { workItem: issue.key, decision: decision.key, verdict }, url: decisionUrl(site, decision.id) };

@@ -2,7 +2,7 @@ import api, { route } from '@forge/api';
 import * as repo from './db/repo.js';
 import { createDecision, supersedeDecision, InputError } from './decisions.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
-import { addComment, createIssue, doc, getProject, linkIssues, paragraph, text } from './jira.js';
+import { addComment, createIssue, doc, getProject, linkIssues, needsConsent, paragraph, text } from './jira.js';
 import { getSite, issueUrl } from './site.js';
 
 const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
@@ -31,7 +31,7 @@ async function make(project, summary, description, type, parentKey) {
     return await createIssue(fields);
   } catch (error) {
     // Some project configurations reject a parent on this work type; the scenario still works flat.
-    if (!parentKey) throw error;
+    if (!parentKey || needsConsent(error)) throw error;
     delete fields.parent;
     return createIssue(fields);
   }
@@ -194,7 +194,8 @@ export async function loadSampleData({ projectKey, actor }) {
   let project;
   try {
     project = await getProject(String(projectKey).toUpperCase(), { asUser: true });
-  } catch {
+  } catch (error) {
+    if (needsConsent(error)) throw error;
     throw new InputError(`You cannot see a space with key ${projectKey}.`);
   }
 

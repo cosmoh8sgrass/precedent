@@ -5,6 +5,12 @@ const ISSUE_FIELDS = 'summary,description,project,parent,issuelinks,labels,compo
 
 const client = (asUser) => (asUser ? api.asUser() : api.asApp());
 
+/**
+ * True when Forge is saying the current person has not granted the app access yet. Forge shows
+ * its own consent prompt, but only if this error leaves the function, so it is never swallowed.
+ */
+export const needsConsent = (error) => error?.name === 'NEEDS_AUTHENTICATION_ERR';
+
 async function readJson(response, what) {
   if (!response.ok) {
     const body = await response.text().catch(() => '');
@@ -124,6 +130,33 @@ export async function searchIssues(jql, { asUser = true, max = 25, fields = 'sum
     type: issue.fields?.issuetype?.name || '',
     projectKey: issue.fields?.project?.key || '',
   }));
+}
+
+/** The person using the app right now. Asking is also what triggers Forge's consent prompt. */
+export async function whoAmI() {
+  const response = await api.asUser().requestJira(route`/rest/api/3/myself`, { headers: { Accept: 'application/json' } });
+  if (!response.ok) return null;
+  const me = await response.json();
+  return { accountId: me.accountId, name: me.displayName || '' };
+}
+
+/**
+ * Asks Jira, as the app, whether a given person may see a work item or a space. Used when a
+ * request arrives without a usable user token, so the app never shows someone work that Jira
+ * itself would hide from them.
+ */
+export async function canBrowse(accountId, { issueId = null, projectId = null }) {
+  if (!accountId || (!issueId && !projectId)) return false;
+  const scope = issueId ? { issues: [Number(issueId)] } : { projects: [Number(projectId)] };
+  const response = await api.asApp().requestJira(route`/rest/api/3/permissions/check`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accountId, projectPermissions: [{ permissions: ['BROWSE_PROJECTS'], ...scope }] }),
+  });
+  const data = await readJson(response, 'Checking permissions');
+  const granted = (data.projectPermissions || []).find((p) => p.permission === 'BROWSE_PROJECTS');
+  const allowed = (issueId ? granted?.issues : granted?.projects) || [];
+  return allowed.map(String).includes(String(issueId || projectId));
 }
 
 export const text = (value) => ({ type: 'text', text: value });

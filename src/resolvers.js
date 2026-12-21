@@ -2,7 +2,7 @@ import Resolver from '@forge/resolver';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
-import { getIssue, getUsers } from './jira.js';
+import { getIssue, getUsers, needsConsent, whoAmI } from './jira.js';
 import { ping } from './graph/twg.js';
 import { connectionStatus, syncAll } from './graph/connector.js';
 import {
@@ -32,6 +32,7 @@ function define(name, handler) {
       await rememberSite({ siteUrl: context.siteUrl, cloudId: context.cloudId });
       return { ok: true, data: await handler(request.payload || {}, context) };
     } catch (error) {
+      if (needsConsent(error)) throw error;
       if (error instanceof InputError) return { ok: false, error: error.message };
       console.error(`Resolver ${name} failed`, error?.stack || error);
       return { ok: false, error: 'Something went wrong on our side. Please try again.' };
@@ -46,10 +47,14 @@ const requireId = (value) => {
 };
 
 define('bootstrap', async (_payload, context) => {
+  // Asked first and on its own: a person who has not granted access yet gets Forge's consent
+  // prompt once, here, instead of a failure halfway through their first action.
+  const person = await whoAmI();
   const [counts, settings, connector] = await Promise.all([repo.counts(), getSettings(), connectionStatus()]);
   const { appId, environmentId } = appIds();
   return {
     me: context.accountId,
+    myName: person?.name || '',
     cloudId: context.cloudId,
     siteUrl: context.siteUrl,
     appId,
