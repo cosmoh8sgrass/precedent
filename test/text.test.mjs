@@ -8,7 +8,7 @@ test('watch terms match whole words and phrases, in any case', () => {
 });
 
 test('a watch term does not match inside a longer word', () => {
-  assert.deepEqual(findWatchTerms('We must keep going with the mongodb plan', ['us', 'go', 'mongo']), []);
+  assert.deepEqual(findWatchTerms('We must keep going with the documentation plan', ['us', 'go', 'document']), []);
 });
 
 test('watch terms that end in punctuation still match', () => {
@@ -17,12 +17,12 @@ test('watch terms that end in punctuation still match', () => {
 
 test('ranking puts the decision that shares rare words first and drops unrelated ones', () => {
   const docs = [
-    { id: 'postgres', text: 'PostgreSQL is the only primary datastore for new services' },
+    { id: 'relational', text: 'One relational database is the only primary datastore for new services' },
     { id: 'flags', text: 'Every customer-facing change ships behind a feature flag' },
     { id: 'eu', text: 'Personal data of EU customers stays in EU regions' },
   ];
   const ranked = rank('Pick a primary datastore for the billing service', docs);
-  assert.equal(ranked[0].id, 'postgres');
+  assert.equal(ranked[0].id, 'relational');
   assert.ok(ranked[0].terms.includes('datastore'));
   assert.ok(!ranked.some((r) => r.id === 'eu'));
 });

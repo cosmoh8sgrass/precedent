@@ -4,46 +4,97 @@
 
 **What your team already decided, where the work happens.**
 
-Teams decide things in comment threads, pages and meetings, then forget them. Months later
-someone ships work that goes against a decision nobody remembered, and the same argument happens
-again. Precedent is a Forge app for Jira that records decisions, attaches them to the work they
-govern through the Teamwork Graph, and flags new work that goes against them, for people and for
-AI agents alike.
+Precedent is a decision memory for Jira software teams. Record a decision once, on an epic or a
+space, and every work item underneath inherits it through the Teamwork Graph. New work that goes
+against a decision is flagged the moment it is created, a Rovo agent says whether it really
+conflicts, and coding agents can ask the same question over MCP before they write code.
 
-Built for Codegeist 2026: *Build with context. Ship with confidence.*
+Built on Forge for Codegeist 2026: *Build with context. Ship with confidence.*
+
+![A work item flagged against a recorded decision, with the agent's verdict](docs/screenshots/item-conflict.jpg)
+
+*A new work item proposes a NoSQL document store. Precedent commented within seconds, the panel
+shows the decision and why it was made, and the Rovo agent confirmed the conflict and logged it.*
+
+## The problem
+
+Teams decide things in comment threads and meetings, then forget them. Months later someone, or
+some agent, ships work that goes against a decision nobody remembered, and the same argument
+happens again. Jira holds the work and how it is related. It does not hold "we have been here
+before".
 
 ## What it does
 
 | | |
 |---|---|
-| **Decisions inherit through the graph** | A decision recorded on an epic applies to every work item under it. One recorded on a blocker applies to the work it blocks. One recorded on a goal applies to the work contributing to it. The work item panel shows each decision and the relationship it arrived through. |
-| **New work is checked the moment it is created** | Each decision carries watch terms. A work item that mentions one is flagged within seconds, with one comment that links the decision and says why. No AI is involved in raising the flag, so it is fast, free and predictable. |
-| **A Rovo agent gives the verdict** | The Precedent agent reads the work item and the decision, says whether it really conflicts, explains why the decision was made, and offers the two honest ways forward: change the work, or supersede the decision. Its verdict is logged on the work item. |
-| **Coding agents ask before they build** | The same tools are exposed as an MCP server. A coding agent calls `check-proposal` before choosing a datastore and is told to stop if the team ruled it out. An open-source skill file tells any agent how. |
-| **Decisions are found in conversations** | New comments and work items are scanned for decision language ("we decided…", "going with…", a native decision block). Matches wait in an inbox for a person to confirm. |
-| **Decisions live in the Teamwork Graph** | A connector writes every decision into the graph as a document linked to its work items, so Rovo Search and Rovo Chat find them without Precedent open. |
-| **Decisions change, with history** | Superseding a decision keeps the old one as history and carries its scope and watch terms forward. Review dates surface decisions nobody has looked at lately. |
+| **Decisions inherit through the graph** | A decision recorded on an epic applies to every work item under it. One recorded on a blocker applies to the work it blocks. The panel on each work item lists the decisions that govern it and the relationship each one arrived through. |
+| **New work is checked when it is created** | Each decision carries watch terms. A work item that mentions one is flagged within seconds, with one comment that links the decision. The flag is a plain rule, not a model, so it is fast and predictable. |
+| **A Rovo agent gives the verdict** | A watch term is a hint, not proof. The agent reads the work item and the decision, says whether they really conflict, and offers the two ways out: change the work, or supersede the decision. Its verdict is logged on the work item, and a flag that turns out fine is cleared. |
+| **Check a plan before you start** | Describe a change in a sentence. Precedent shows the decisions it runs into, and the agent will judge it. |
+| **Coding agents ask first** | The same tools are an MCP server. A coding agent calls `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. |
+| **Decisions are caught in conversations** | Comments and new work items are scanned for decision language ("we decided", "going with"). Matches wait in an inbox for a person to confirm. |
+| **Decisions live in the Teamwork Graph** | A connector writes each decision into the graph as a document linked to its work items, so Rovo Search finds it and Rovo answers from it. |
+| **Decisions change, with history** | Superseding a decision keeps the old one and shows the lineage. Insights shows which decisions new work keeps colliding with. |
+
+| Inherited from a parent and from a blocker | A flag the agent cleared |
+|---|---|
+| ![Decisions inherited from the parent epic and from a blocking work item](docs/screenshots/inherited.jpg) | ![A cache that trips the same watch term and complies](docs/screenshots/cache-cleared.jpg) |
+
+| Check a plan, then ask the agent | Rovo answering from decisions in the graph |
+|---|---|
+| ![Check a plan page with the agent's verdict](docs/screenshots/plan-agent.jpg) | ![Rovo Search overview citing two Precedent decisions](docs/screenshots/search-overview.jpg) |
+
+| What a decision governs | Insights |
+|---|---|
+| ![A decision and the work it reaches](docs/screenshots/reach.jpg) | ![Insights page](docs/screenshots/insights.jpg) |
 
 ## Try it
 
-1. Install the app on a Jira site: **[installation link](#installation)**.
-2. Open **Apps → Precedent → Setup**, pick a space and choose **Create sample scenario**. It adds
-   a small checkout rebuild to that space: seven decisions, an epic and five work items, three of
-   which go against a decision.
-3. Open the work item about the NoSQL document store. The Precedent panel on the right shows the
-   decision it runs into. Choose **Check with Precedent** to have the Rovo agent judge it.
+Rovo must be enabled on the site for the agent. Everything else works without it.
 
-Everything above works straight after install. Two optional switches belong to a site admin and
-are described on the Setup tab:
+1. Install the app on a Jira site: **[installation link](#installation)**.
+2. Open **Apps → Precedent** and choose **Allow access** when asked.
+3. On **Setup**, pick a space and choose **Create sample scenario**. In about ten seconds it adds
+   a small checkout rebuild: eight decisions, and an epic with six work items, four of which
+   mention something a decision watches for.
+4. Follow the four links it shows:
+   - the session store item: flagged, with a comment. Choose **Check with Precedent** for the verdict.
+   - the delivery estimates item: trips the same watch term and complies. The agent clears it.
+   - the progress stepper item: inherits a decision from its parent epic.
+   - the saved cards item: inherits a decision from the item that blocks it, and a decision made
+     in its comments is waiting in the **Inbox**.
+5. Create any work item whose summary mentions "graph database". Within a few seconds it has a
+   comment from Precedent and a flag in its panel.
+6. Open **Check a plan** and try one of the three examples.
+
+Two optional switches belong to a site admin. Both are described on the Setup tab.
 
 | Optional | Where | What it adds |
 |---|---|---|
-| Connect the Teamwork Graph connector | Atlassian Administration → Apps → Sites → your site → Connected apps → Precedent → Connections → Connect | Decisions appear in Rovo Search and Chat |
-| Expose the MCP tools | Atlassian Administration → Apps → Sites → your site → Connected apps → Precedent → turn on tools | Coding agents can connect to `https://mcp.atlassian.com/forge/<app-id>` |
+| Connect the graph connector | Atlassian Administration → Apps → Sites → your site → Connected apps → Precedent → Connections → Connect | Decisions appear in Rovo Search and Rovo answers |
+| Expose the MCP tools | Same place → Precedent → enable tools | Coding agents can connect to `https://mcp.atlassian.com/forge/<app-id>` |
 
 ## Installation
 
 Installation link: _added when the production build is shared._
+
+## What we have seen working
+
+Everything in this table was run on a real Jira site, not only in tests.
+
+| Feature | How it was checked |
+|---|---|
+| Flag and comment on a new work item | Created work items by hand and through the sample; comment and flag appeared within seconds |
+| Inheritance from a parent epic and from a blocker | Panel on the sample work items, relationships read from the Teamwork Graph and Jira links |
+| Agent verdicts, both ways | "Conflicts" on the document store item, "complies" on the cache item; panel updated after each |
+| Check a plan | Three examples on the hub page, then handed to the agent |
+| Inbox capture | Decision sentence in a comment → inbox → recorded as a decision |
+| MCP | An MCP client listed the nine tools and called `check-proposal` and `get-applicable-decisions` |
+| Graph connector | Decisions ingested; Rovo Search returns them and its overview cites them |
+| Supersede, insights | Lineage and pressure counts on the sample data |
+
+Not proven yet, so not claimed: inheritance from goals (the code path exists, our test site had
+no goals to try it on), and the dark theme.
 
 ## How it is built
 
@@ -72,7 +123,7 @@ flowchart LR
   AG --> ENG
   EXT --> MCP --> ENG
   ENG --> SQL
-  ENG -- curated queries: parents, blockers, links, goals --> TWG
+  ENG -- parents, blockers, links --> TWG
   SQL --> CON -- decisions as documents --> TWG
 ```
 
@@ -80,38 +131,44 @@ flowchart LR
 |---|---|
 | `jira:globalPage`, `jira:issueContext` (Custom UI, React) | Decision hub and work item panel, with a status lozenge on the collapsed panel |
 | `rovo:agent`, `rovo:skill` × 3, `action` × 9 | The Precedent agent: check, capture and review |
-| `rovo:mcp` | The same nine actions as tools for external AI clients |
-| Teamwork Graph API (curated queries) | `jiraWorkItemHierarchy`, `jiraWorkItemGoals`, `jiraSpaceWorkItems` to work out what a work item inherits and what a decision reaches |
+| `rovo:mcp` | The same nine actions as tools for outside AI clients |
+| Teamwork Graph API | Work item hierarchy and links, to work out what a work item inherits and what a decision reaches |
 | `graph:connector` | Ingests decisions as `atlassian:document` objects associated with their work items |
-| Forge SQL | Decisions, scope anchors, checks, inbox, activity |
+| Forge SQL, KVS | Decisions, scope anchors, checks, inbox, activity |
 | Product triggers, scheduled trigger | Flagging on create and edit, decision detection, daily graph sync |
 
 No data leaves Atlassian. The app has no external egress and no third-party services, and is
-eligible for *Runs on Atlassian*. It does not call Forge LLMs; the only AI is the customer's own
-Rovo.
+eligible for *Runs on Atlassian*. It does not call Forge LLMs; the only AI is the site's own Rovo.
 
 ### How a decision reaches a work item
 
 ```
-decision anchors            relationships followed from the work item
-─────────────────           ──────────────────────────────────────────
-work item          ◄──────  itself, parents (3 levels), blockers, linked items
-goal               ◄──────  goals the work item contributes to
-space              ◄──────  its space
-label, component   ◄──────  its labels and components
-everyone           ◄──────  always
+decision is recorded on     relationship followed from the work item
+───────────────────────     ────────────────────────────────────────
+a work item          ◄────  itself, its parents (3 levels), its blockers, linked items
+a space              ◄────  its space
+a label, a component ◄────  its labels and components
+everyone             ◄────  always
 ```
 
-Relationships come from the Teamwork Graph when a user is present, and from Jira links in
-background triggers where there is no user to query as. Decisions that are not anchored anywhere
-near the work item still surface when it mentions a watch term, or reads like the decision (BM25
-over the title, statement and terms).
+Relationships are read from the Teamwork Graph when a user is looking, and from Jira links as
+well, because the graph indexes new work a few minutes late and background triggers have no user
+to query as. The panel says which source it used. A decision that is not attached anywhere near
+a work item still shows up when the work item mentions one of its watch terms, or is worded
+like it.
+
+### Why a rule and a model
+
+The flag is a word match. It costs nothing, runs on every new work item and never surprises
+anyone. It is also wrong some of the time: a cache in a key-value store mentions the term and
+breaks no rule. So the flag only says "look at this", and the Rovo agent, when asked, reads both
+texts and gives the verdict. Rules decide when to look. The model decides what it means.
 
 ## Coding agents
 
 `agent-skills/precedent/SKILL.md` is an open skill file for any agent that reads skills. Add the
-MCP server, drop the skill in, and the agent checks plans against recorded decisions before it
-writes code. See the file for setup.
+MCP server, drop the skill in, and the agent checks its plan against recorded decisions before it
+writes code, and stops when one blocks it.
 
 ## Develop
 
@@ -119,7 +176,7 @@ writes code. See the file for setup.
 npm install
 npm --prefix static/ui install
 npm --prefix static/ui run build      # Custom UI bundle
-npm test                              # unit tests for matching and detection
+npm test                              # unit tests for matching, inheritance and detection
 forge deploy -e development
 forge install -e development
 ```
@@ -129,13 +186,13 @@ forge install -e development
 | Path | Contents |
 |---|---|
 | `manifest.yml` | Modules, actions, scopes |
-| `src/engine/` | Applicability (what governs a work item and why), decision detection |
+| `src/engine/` | What governs a work item and why, plan checks, decision detection |
 | `src/graph/` | Teamwork Graph queries and the connector |
 | `src/actions.js` | Agent and MCP tool handlers |
 | `src/resolvers.js`, `src/triggers.js` | UI backend and event handlers |
 | `src/db/` | Forge SQL schema and data access |
 | `skills/`, `resource/agent/` | Rovo skills and the agent prompt |
-| `agent-skills/` | Open-source skill for external coding agents |
+| `agent-skills/` | Open skill for outside coding agents |
 | `static/ui/` | Custom UI (Vite, React) |
 
 ## License
