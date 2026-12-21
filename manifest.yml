@@ -20,6 +20,7 @@ modules:
       resolver:
         function: fn-resolver
       title: Precedent
+      icon: resource:ui;icon.svg
       layout: native
 
   jira:issueContext:
@@ -29,6 +30,7 @@ modules:
         function: fn-resolver
       title: Precedent
       label: Precedent
+      icon: resource:ui;icon.svg
       description: Decisions that govern this work item.
       status:
         type: lozenge
@@ -85,6 +87,7 @@ modules:
     - key: precedent-agent
       name: Precedent
       description: Knows what your team has already decided. Checks work against recorded decisions, records new ones from a discussion, and flags decisions that need another look.
+      icon: resource:agent;icon.svg
       prompt: resource:agent;prompt.txt
       conversationStarters:
         - Check this work item against our decisions

@@ -4,3 +4,6 @@ node_modules/
 static/ui/dist/
 *.log
 .env*
+submission/video/raw/
+submission/video/build/
+submission/video/*.mp4

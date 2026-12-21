@@ -36,11 +36,6 @@ query precedent_spaceWork($spaceAri: ID!) {
   items: jiraSpaceWorkItems(spaceAri: $spaceAri, first: 25) { edges { node { ${WORK_ITEM_FIELDS} } } }
 }`;
 
-const SPACE_TEAMS_QUERY = `
-query precedent_spaceTeams($spaceAri: ID!) {
-  teams: atlassianTeamsBySpace(spaceAri: $spaceAri, first: 25) { edges { node { ... on AtlassianTeam { id displayName } } } }
-}`;
-
 export const issueAri = (cloudId, issueId) => `ari:cloud:jira:${cloudId}:issue/${issueId}`;
 export const projectAri = (cloudId, projectId) => `ari:cloud:jira:${cloudId}:project/${projectId}`;
 
@@ -120,11 +115,6 @@ export async function governedWork(cloudId, issueId) {
 export async function spaceWork(cloudId, projectId) {
   const data = await run(SPACE_WORK_QUERY, { spaceAri: projectAri(cloudId, projectId) });
   return data ? nodes(data.items).map(toWorkItem) : null;
-}
-
-export async function spaceTeams(cloudId, projectId) {
-  const data = await run(SPACE_TEAMS_QUERY, { spaceAri: projectAri(cloudId, projectId) });
-  return data ? nodes(data.teams).map((t) => ({ ari: t.id, name: t.displayName || 'Team' })) : null;
 }
 
 export async function ping() {
