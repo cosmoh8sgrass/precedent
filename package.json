@@ -1,0 +1,20 @@
+{
+  "name": "precedent",
+  "version": "1.0.0",
+  "description": "Precedent: decision memory for teams and their agents, built on Atlassian Forge and the Teamwork Graph.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build:ui": "npm --prefix static/ui run build",
+    "test": "node --test \"test/*.test.mjs\"",
+    "lint": "forge lint",
+    "deploy": "npm run build:ui && forge deploy --non-interactive -e development"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.1",
+    "@forge/kvs": "^2.1.5",
+    "@forge/resolver": "^2.0.2",
+    "@forge/sql": "^4.0.13",
+    "@forge/teamwork-graph": "^5.5.0"
+  }
+}

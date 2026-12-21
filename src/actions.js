@@ -1,0 +1,301 @@
+import * as repo from './db/repo.js';
+import { ensureSchema } from './db/schema.js';
+import { evaluateIssue } from './engine/applicability.js';
+import { getComments, getIssue } from './jira.js';
+import { InputError, createDecision, decisionDetail, recordCheck, resolveScope, supersedeDecision } from './decisions.js';
+import { findWatchTerms, rank, truncate } from './util/text.js';
+import { decisionUrl, getSite, issueUrl, rememberSite } from './site.js';
+
+/**
+ * These functions back the Rovo agent's actions and the MCP tools. They return compact JSON
+ * with an explicit "guidance" line, because the caller is a language model deciding what to do
+ * next, not a person reading a screen.
+ */
+
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/i;
+
+function actorOf(payload, context) {
+  // Never trust an account id passed as an input: inputs are filled in by a language model.
+  return context?.principal?.accountId || context?.accountId || payload?.context?.accountId || null;
+}
+
+function issueFrom(payload) {
+  const fromInput = String(payload?.issueKey || payload?.workItemKey || '').trim();
+  if (ISSUE_KEY.test(fromInput)) return fromInput.toUpperCase();
+  const fromContext = payload?.context?.jira?.issueKey;
+  if (typeof fromContext === 'string' && ISSUE_KEY.test(fromContext)) return fromContext.toUpperCase();
+  return null;
+}
+
+function cloudIdOf(payload, context) {
+  return payload?.context?.cloudId || context?.cloudId || context?.installContext?.split('/').pop() || null;
+}
+
+function brief(decision, site) {
+  return {
+    key: decision.key,
+    title: decision.title,
+    status: decision.status,
+    statement: decision.statement,
+    rationale: truncate(decision.rationale, 700),
+    watchTerms: decision.watchTerms,
+    appliesTo: decision.anchors.map((a) => `${a.kind}: ${a.label}`),
+    decidedAt: decision.decidedAt?.slice(0, 10) || null,
+    reviewDue: decision.reviewDue,
+    url: decisionUrl(site, decision.id),
+  };
+}
+
+async function guarded(name, payload, context, handler) {
+  try {
+    await ensureSchema();
+    const cloudId = cloudIdOf(payload, context);
+    if (cloudId) await rememberSite({ cloudId });
+    return await handler({ actor: actorOf(payload, context), cloudId, site: await getSite() });
+  } catch (error) {
+    if (error instanceof InputError) return { ok: false, error: error.message };
+    console.error(`Action ${name} failed`, error?.stack || error);
+    return { ok: false, error: `Precedent could not complete "${name}". ${error?.status === 404 ? 'The work item was not found or you cannot see it.' : 'Try again in a moment.'}` };
+  }
+}
+
+async function asUserOrApp(read) {
+  // Chat and MCP calls carry a user; automation-triggered agents may not.
+  try {
+    return await read(true);
+  } catch (error) {
+    if (error?.status === 404 || error?.status === 403) throw error;
+    return read(false);
+  }
+}
+
+function searchIn(decisions, text, limit) {
+  const ranked = rank(
+    text,
+    decisions.map((d) => ({
+      id: d.id,
+      text: `${d.key} ${d.title} ${d.title} ${d.statement} ${d.rationale} ${d.tags.join(' ')} ${d.watchTerms.join(' ')} ${d.anchors.map((a) => a.label).join(' ')}`,
+    }))
+  );
+  const byId = new Map(decisions.map((d) => [d.id, d]));
+  return ranked.slice(0, limit).map((r) => ({ decision: byId.get(r.id), score: r.score, terms: r.terms }));
+}
+
+export async function searchDecisions(payload, context) {
+  return guarded('search decisions', payload, context, async ({ site }) => {
+    const text = String(payload.query || '').trim();
+    const includeHistory = payload.includeHistory === true || payload.includeHistory === 'true';
+    const decisions = await repo.listDecisions(includeHistory ? {} : { statuses: repo.ACTIVE_STATUSES });
+    const limit = Math.min(Math.max(Number(payload.limit) || 6, 1), 15);
+    const matches = text ? searchIn(decisions, text, limit).map((m) => m.decision) : decisions.slice(0, limit);
+    return {
+      ok: true,
+      total: decisions.length,
+      decisions: matches.map((d) => brief(d, site)),
+      guidance: matches.length
+        ? 'Quote the decision key and statement when you rely on one. Decisions marked reviewDue may be out of date; say so.'
+        : 'No recorded decision matches. Say that nothing has been recorded on this topic rather than guessing.',
+    };
+  });
+}
+
+export async function getDecision(payload, context) {
+  return guarded('get decision', payload, context, async ({ site, cloudId }) => {
+    const id = repo.parseDecisionId(payload.decisionKey);
+    if (!id) throw new InputError('Give a decision key such as PRC-12.');
+    const detail = await decisionDetail(id, { cloudId });
+    if (!detail) throw new InputError(`No decision ${repo.decisionKey(id)} exists.`);
+    const { decision, lineage, checks } = detail;
+    return {
+      ok: true,
+      decision: {
+        ...brief(decision, site),
+        alternativesConsidered: decision.alternatives,
+        consequences: decision.consequences,
+        source: decision.sourceUrl || decision.sourceType,
+      },
+      replaces: lineage.earlier.map((d) => `${d.key}: ${d.title}`),
+      replacedBy: lineage.later.map((d) => `${d.key}: ${d.title}`),
+      recentChecks: checks.slice(0, 8).map((c) => ({ workItem: c.issueKey, verdict: c.verdict, by: c.source, note: truncate(c.explanation, 200) })),
+      guidance: decision.status === 'superseded' ? 'This decision was replaced. Use the decision named in replacedBy instead.' : undefined,
+    };
+  });
+}
+
+export async function getApplicableDecisions(payload, context) {
+  return guarded('get applicable decisions', payload, context, async ({ site, cloudId }) => {
+    const key = issueFrom(payload);
+    if (!key) throw new InputError('Give a work item key such as PAY-142, or open the agent on a work item.');
+    const evaluation = await asUserOrApp((asUser) => evaluateIssue({ issueIdOrKey: key, cloudId, asUser }));
+    return {
+      ok: true,
+      workItem: {
+        key: evaluation.issue.key,
+        summary: evaluation.issue.summary,
+        description: truncate(evaluation.issue.description, 2500),
+        type: evaluation.issue.type,
+        status: evaluation.issue.status,
+        url: issueUrl(site, evaluation.issue.key),
+      },
+      graphSource: evaluation.context.source,
+      decisions: evaluation.items.map((item) => ({
+        ...brief(item.decision, site),
+        whyItApplies: item.via.map((v) => {
+          const labels = { direct: 'recorded on this work item', parent: 'inherited from parent', blocker: 'inherited from a blocking item', linked: 'from a linked item', goal: 'inherited from goal', project: 'applies to the whole space', label: 'applies to label', component: 'applies to component', global: 'applies to everyone', watch: 'mentions watched term(s)', similar: 'similar wording' };
+          return `${labels[v.kind] || v.kind}${v.label && !['direct', 'global'].includes(v.kind) ? ` ${v.label}` : ''}`;
+        }),
+        watchTermsFound: item.signal,
+        currentState: item.state,
+        lastCheck: item.check ? { verdict: item.check.verdict, by: item.check.source, note: truncate(item.check.explanation, 200) } : null,
+      })),
+      guidance:
+        'For each decision, judge whether the work item as written complies with or conflicts with the decision statement. ' +
+        'watchTermsFound is a hint, not proof: read the description. Then call log-precedent-check once per decision you judged.',
+    };
+  });
+}
+
+export async function getWorkItemDiscussion(payload, context) {
+  return guarded('get work item discussion', payload, context, async ({ site }) => {
+    const key = issueFrom(payload);
+    if (!key) throw new InputError('Give a work item key such as PAY-142, or open the agent on a work item.');
+    const [issue, comments] = await asUserOrApp((asUser) => Promise.all([getIssue(key, { asUser }), getComments(key, { asUser, max: 40 })]));
+    return {
+      ok: true,
+      workItem: { key: issue.key, summary: issue.summary, description: truncate(issue.description, 3000), status: issue.status, url: issueUrl(site, issue.key) },
+      comments: comments.slice(-30).map((c) => ({ author: c.authorName, authorAccountId: c.author, date: c.created?.slice(0, 10), text: truncate(c.text, 1200) })),
+      guidance:
+        'Look for the point where the discussion settles. Capture what was decided, why, and what was rejected. ' +
+        'If the thread is still open, say so and do not record a decision.',
+    };
+  });
+}
+
+export async function checkProposal(payload, context) {
+  return guarded('check proposal', payload, context, async ({ site }) => {
+    const proposal = String(payload.proposal || '').trim();
+    if (proposal.length < 8) throw new InputError('Describe the change you intend to make in a sentence or two.');
+    const decisions = await repo.listDecisions({ statuses: repo.ACTIVE_STATUSES });
+
+    const scopeKey = String(payload.projectKey || '').trim().toUpperCase();
+    const inScope = (d) =>
+      !scopeKey || d.anchors.some((a) => a.kind === 'global' || a.label.toUpperCase().includes(scopeKey) || a.label.toUpperCase().startsWith(`${scopeKey}-`));
+
+    const similar = new Map(searchIn(decisions, proposal, 8).map((m) => [m.decision.id, m]));
+    const results = [];
+    for (const decision of decisions) {
+      const hits = findWatchTerms(proposal, decision.watchTerms);
+      const match = similar.get(decision.id);
+      if (!hits.length && !(match && match.score >= 1.6 && inScope(decision))) continue;
+      results.push({ ...brief(decision, site), watchTermsFound: hits, relevance: hits.length ? 'likely conflict' : 'related', _order: hits.length ? 0 : 1, _score: match?.score || 0 });
+    }
+    results.sort((a, b) => a._order - b._order || b._score - a._score);
+    const trimmed = results.slice(0, 8).map(({ _order, _score, ...rest }) => rest);
+    const conflicts = trimmed.filter((r) => r.relevance === 'likely conflict').length;
+    return {
+      ok: true,
+      checkedAgainst: decisions.length,
+      likelyConflicts: conflicts,
+      decisions: trimmed,
+      guidance: conflicts
+        ? 'STOP before implementing. The proposal touches something a recorded decision rules on. Read each statement: if the proposal contradicts it, either change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. Do not silently work around a decision.'
+        : trimmed.length
+          ? 'No direct conflict found. Follow the related decisions listed and mention them in your summary.'
+          : 'No recorded decision covers this. Proceed, and if you make a significant choice, offer to record it with record-decision.',
+    };
+  });
+}
+
+export async function recordDecision(payload, context) {
+  return guarded('record decision', payload, context, async ({ actor, site }) => {
+    const sourceKey = issueFrom({ issueKey: payload.sourceWorkItemKey, context: payload.context });
+    let sourceIssue = null;
+    if (sourceKey) {
+      try {
+        sourceIssue = await asUserOrApp((asUser) => getIssue(sourceKey, { asUser }));
+      } catch {
+        sourceIssue = null;
+      }
+    }
+    const { anchors, unresolved } = await asUserOrApp((asUser) => resolveScope(payload.appliesTo, { asUser, fallbackIssue: sourceIssue }));
+    const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
+    const decision = await createDecision(
+      {
+        title: payload.title,
+        statement: payload.statement,
+        rationale: payload.rationale,
+        alternatives: payload.alternativesConsidered,
+        consequences: payload.consequences,
+        watchTerms: payload.watchTerms,
+        tags: payload.tags,
+        status: payload.status === 'proposed' ? 'proposed' : 'accepted',
+        reviewInDays: payload.reviewInDays,
+        anchors,
+        sourceType: viaMcp ? 'mcp' : 'agent',
+        sourceRef: sourceIssue?.key || null,
+        sourceUrl: sourceIssue ? issueUrl(site, sourceIssue.key) : null,
+      },
+      actor
+    );
+    return {
+      ok: true,
+      recorded: brief(decision, site),
+      scopeNotUnderstood: unresolved,
+      guidance: `Tell the user the decision was recorded as ${decision.key} and give the link.${unresolved.length ? ' Mention the scope entries that could not be matched.' : ''}`,
+    };
+  });
+}
+
+export async function supersede(payload, context) {
+  return guarded('supersede decision', payload, context, async ({ actor, site }) => {
+    const id = repo.parseDecisionId(payload.decisionKey);
+    if (!id) throw new InputError('Give the key of the decision being replaced, such as PRC-12.');
+    const successor = await supersedeDecision(
+      id,
+      {
+        title: payload.title,
+        statement: payload.statement,
+        rationale: payload.rationale,
+        alternatives: payload.alternativesConsidered,
+        watchTerms: payload.watchTerms,
+        sourceType: 'agent',
+      },
+      actor
+    );
+    return { ok: true, replaced: repo.decisionKey(id), recorded: brief(successor, site), guidance: `Confirm that ${repo.decisionKey(id)} is now history and ${successor.key} is in force.` };
+  });
+}
+
+export async function logCheck(payload, context) {
+  return guarded('log precedent check', payload, context, async ({ actor, site }) => {
+    const key = issueFrom(payload);
+    if (!key) throw new InputError('Give the work item key the check is about.');
+    const decisionId = repo.parseDecisionId(payload.decisionKey);
+    if (!decisionId) throw new InputError('Give the decision key the check is about, such as PRC-12.');
+    const verdict = { conflict: 'conflicts', conflicts: 'conflicts', complies: 'complies', compliant: 'complies', ok: 'complies' }[String(payload.verdict || '').toLowerCase()];
+    if (!verdict) throw new InputError('Verdict must be "conflicts" or "complies".');
+    const issue = await asUserOrApp((asUser) => getIssue(key, { asUser }));
+    const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
+    const decision = await recordCheck({ decisionId, issue, verdict, source: viaMcp ? 'mcp' : 'agent', explanation: payload.explanation, actor });
+    return { ok: true, logged: { workItem: issue.key, decision: decision.key, verdict }, url: decisionUrl(site, decision.id) };
+  });
+}
+
+export async function listForReview(payload, context) {
+  return guarded('list decisions for review', payload, context, async ({ site }) => {
+    const [decisions, checks] = await Promise.all([repo.listDecisions({ statuses: repo.ACTIVE_STATUSES }), repo.recentChecks(400)]);
+    const hits = new Map();
+    const latest = new Map();
+    for (const check of [...checks].reverse()) latest.set(`${check.decisionId}:${check.issueId}`, check);
+    for (const check of latest.values()) {
+      if (['flagged', 'conflicts'].includes(check.verdict)) hits.set(check.decisionId, [...(hits.get(check.decisionId) || []), check.issueKey]);
+    }
+    return {
+      ok: true,
+      reviewDatePassed: decisions.filter((d) => d.reviewDue).map((d) => ({ ...brief(d, site), reviewBy: d.reviewBy?.slice(0, 10) })),
+      underPressure: decisions.filter((d) => hits.has(d.id)).map((d) => ({ ...brief(d, site), collidingWorkItems: hits.get(d.id) })),
+      stillProposed: decisions.filter((d) => d.status === 'proposed').map((d) => brief(d, site)),
+      guidance: 'A decision that keeps colliding with new work is either unknown to the team or no longer right. Suggest which to re-confirm and which to supersede.',
+    };
+  });
+}

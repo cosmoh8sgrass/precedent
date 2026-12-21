@@ -1,0 +1,271 @@
+import React, { useEffect, useState } from 'react';
+import { askAgent, call, notify } from '../api.js';
+import { Banner, Button, Icon, IssueLink, Lozenge, Spinner, Toggle, ago, useResolver } from '../ui.jsx';
+
+const STARTERS = ['Does moving checkout sessions to MongoDB go against anything we decided?', 'Which decisions are overdue for review?', 'Draft a decision record from the discussion on this work item.'];
+
+function SampleData({ go }) {
+  const [projects, setProjects] = useState(null);
+  const [projectKey, setProjectKey] = useState('');
+  const [busy, setBusy] = useState(null);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    call('projects.list').then(
+      ({ projects: list }) => {
+        setProjects(list);
+        const software = list.find((p) => p.type === 'software') || list[0];
+        if (software) setProjectKey(software.key);
+      },
+      (failure) => {
+        setProjects([]);
+        setError(failure.message);
+      }
+    );
+  }, []);
+
+  async function run(action) {
+    setBusy(action);
+    setError('');
+    try {
+      if (action === 'load') {
+        setResult(await call('sample.load', { projectKey }));
+        notify('Sample scenario created');
+      } else {
+        const { removed } = await call('sample.clear');
+        setResult(null);
+        notify(`Removed ${removed} sample decision${removed === 1 ? '' : 's'}`);
+      }
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="card setup-card">
+      <h3>
+        <Icon name="sparkle" />
+        See it working in a minute
+      </h3>
+      <p>
+        Creates a small, realistic scenario in a space you choose: a checkout rebuild with seven recorded decisions and five new work items, three of which go against a decision. Sample work items are real Jira work items; sample decisions are marked and can be removed in one click.
+      </p>
+      {error ? (
+        <Banner tone="danger" icon="warning" title="That did not work">
+          {error}
+        </Banner>
+      ) : null}
+      {projects === null ? (
+        <Spinner />
+      ) : projects.length ? (
+        <div className="inline-form">
+          <select value={projectKey} onChange={(event) => setProjectKey(event.target.value)} aria-label="Space for the sample work">
+            {projects.map((project) => (
+              <option key={project.id} value={project.key}>
+                {project.name} ({project.key})
+              </option>
+            ))}
+          </select>
+          <Button kind="primary" busy={busy === 'load'} disabled={!projectKey || Boolean(busy)} onClick={() => run('load')}>
+            Create sample scenario
+          </Button>
+          <Button kind="subtle" busy={busy === 'clear'} disabled={Boolean(busy)} onClick={() => run('clear')}>
+            Remove sample decisions
+          </Button>
+        </div>
+      ) : (
+        <p className="muted">You need permission to create work items in at least one space.</p>
+      )}
+      {busy === 'load' ? <p className="hint">Creating work items and decisions. This takes about twenty seconds.</p> : null}
+      {result ? (
+        <div className="sample-result">
+          <strong>
+            Created {result.decisions} decisions and {Object.values(result.issues).filter(Boolean).length} work items in {result.project.name}.
+          </strong>
+          <ol>
+            <li>
+              Open <IssueLink issueKey={result.issues.sessionStore} /> (MongoDB session store). The Precedent panel on the right shows the decision it runs into, and why it applies.
+            </li>
+            <li>
+              Open <IssueLink issueKey={result.issues.stepper} /> (progress stepper). It inherits a decision from its parent {result.issues.epic ? <IssueLink issueKey={result.issues.epic} /> : 'epic'}.
+            </li>
+            <li>
+              Check the{' '}
+              <button type="button" className="text-link" onClick={() => go('/inbox')}>
+                Inbox
+              </button>
+              : a decision was spotted in a comment on <IssueLink issueKey={result.issues.savedCards} />.
+            </li>
+          </ol>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Graph() {
+  const { data, loading, reload } = useResolver('graph.status');
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState('');
+
+  async function sync() {
+    setSyncing(true);
+    setSyncNote('');
+    try {
+      const { result } = await call('graph.sync');
+      setSyncNote(result.error ? `Sync finished with a problem: ${result.error}` : `Sent ${result.pushed} decision${result.pushed === 1 ? '' : 's'} to the Teamwork Graph.`);
+      await reload({ quiet: true });
+    } catch (failure) {
+      setSyncNote(failure.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <section className="card setup-card">
+      <h3>
+        <Icon name="graph" />
+        Teamwork Graph
+      </h3>
+      <p>Precedent uses the graph in both directions: it reads how work is related to decide which decisions a work item inherits, and it writes every decision into the graph so Rovo Search and Rovo Chat can find them.</p>
+      {loading ? (
+        <Spinner />
+      ) : (
+        <ul className="status-list">
+          <li>
+            <Lozenge tone={data?.apiReachable ? 'success' : 'warning'}>{data?.apiReachable ? 'Reading' : 'Not available'}</Lozenge>
+            <div>
+              <strong>Relationships from the graph</strong>
+              <small>{data?.apiReachable ? 'Parents, blockers, links and goals are read from the Teamwork Graph API.' : 'The Teamwork Graph API did not answer for your account, so relationships come from Jira links instead. Nothing else changes.'}</small>
+            </div>
+          </li>
+          <li>
+            <Lozenge tone={data?.connector.connected ? 'success' : 'neutral'}>{data?.connector.connected ? 'Connected' : 'Not connected'}</Lozenge>
+            <div>
+              <strong>Decisions in the graph</strong>
+              {data?.connector.connected ? (
+                <small>
+                  {data.connector.lastSyncAt ? `Last sync ${ago(data.connector.lastSyncAt)}, ${data.connector.lastSyncCount ?? 0} sent.` : 'Connected. Waiting for the first sync.'}
+                  {data.connector.lastError ? ` Last problem: ${data.connector.lastError}` : ''}
+                </small>
+              ) : (
+                <small>
+                  An admin turns this on once: in Atlassian Administration open Apps, then Sites, pick this site, open Connected apps, select Precedent, and on the Connections tab choose Connect next to the Precedent connector. No keys or forms are needed, because the data never leaves Atlassian.
+                </small>
+              )}
+            </div>
+            {data?.connector.connected ? (
+              <Button busy={syncing} onClick={sync}>
+                Sync now
+              </Button>
+            ) : (
+              <Button onClick={() => reload()}>Check again</Button>
+            )}
+          </li>
+        </ul>
+      )}
+      {syncNote ? <p className="hint">{syncNote}</p> : null}
+    </section>
+  );
+}
+
+function Agents({ boot, canAsk }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    await navigator.clipboard.writeText(boot.mcpUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
+
+  return (
+    <>
+      <section className="card setup-card">
+        <h3>
+          <Icon name="sparkle" />
+          Precedent agent in Rovo
+        </h3>
+        <p>The agent checks proposals against recorded decisions, explains why a decision was made, drafts new records from a discussion, and logs its verdicts on the work item. It only ever cites decisions that exist.</p>
+        {canAsk ? (
+          <div className="starters">
+            {STARTERS.map((prompt) => (
+              <button type="button" key={prompt} className="starter" onClick={() => askAgent(prompt)}>
+                <Icon name="comment" />
+                {prompt}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">Rovo is not turned on for this site. Everything else in Precedent works without it.</p>
+        )}
+      </section>
+
+      <section className="card setup-card">
+        <h3>
+          <Icon name="plug" />
+          Coding agents, over MCP
+        </h3>
+        <p>The same tools are exposed as an MCP server, so a coding agent can ask what has been decided before it writes code, and record what it decided afterwards.</p>
+        <div className="copy-row">
+          <code>{boot.mcpUrl}</code>
+          <Button icon={copied ? 'check' : 'copy'} onClick={copy}>
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+        <ol className="steps">
+          <li>An admin opens Atlassian Administration, then Apps, Sites, this site, Connected apps, selects Precedent and turns on the tools to expose.</li>
+          <li>Add the address above to your client as a remote MCP server.</li>
+          <li>The client opens an Atlassian consent screen. Pick this site and approve. Every call then runs with your own Jira permissions.</li>
+        </ol>
+      </section>
+    </>
+  );
+}
+
+function Automation({ boot }) {
+  const [settings, setSettings] = useState(boot.settings);
+  const [saving, setSaving] = useState(false);
+
+  async function change(key, value) {
+    const previous = settings;
+    setSettings({ ...settings, [key]: value });
+    setSaving(true);
+    try {
+      setSettings(await call('settings.save', { settings: { [key]: value } }));
+    } catch (failure) {
+      setSettings(previous);
+      notify('Could not save the setting', 'error', failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="card setup-card">
+      <h3>
+        <Icon name="setup" />
+        What Precedent does on its own
+      </h3>
+      <div className="toggles">
+        <Toggle checked={settings.autoFlag} disabled={saving} onChange={(value) => change('autoFlag', value)} label="Flag work that mentions a watch term" hint="Runs when a work item is created or its summary, description, labels or links change." />
+        <Toggle checked={settings.autoComment} disabled={saving || !settings.autoFlag} onChange={(value) => change('autoComment', value)} label="Comment on the work item when a new flag is raised" hint="One comment per new flag, never repeated on later edits." />
+        <Toggle checked={settings.detectDecisions} disabled={saving} onChange={(value) => change('detectDecisions', value)} label="Look for decisions in comments and new work items" hint="Matches phrases such as “we decided” or “going with”. Matches wait in the Inbox for a person." />
+      </div>
+    </section>
+  );
+}
+
+export default function Setup({ boot, go, canAsk }) {
+  return (
+    <div className="setup">
+      <SampleData go={go} />
+      <Graph />
+      <Agents boot={boot} canAsk={canAsk} />
+      <Automation boot={boot} />
+    </div>
+  );
+}

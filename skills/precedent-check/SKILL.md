@@ -1,0 +1,47 @@
+---
+name: precedent-check
+description: Check a Jira work item, or a plan described in words, against the team's recorded decisions and report conflicts. Use when asked to check, review or validate work against decisions, or before starting work that chooses a technology, moves data, or changes an API or user flow.
+allowed-tools: get-applicable-decisions check-proposal get-decision log-precedent-check
+---
+
+# Checking work against decisions
+
+Use this when someone wants to know whether a piece of work is allowed by what the team has already decided.
+
+## Pick the right starting tool
+
+- A Jira work item exists (the user is viewing one, or names a key such as PAY-142): call `get-applicable-decisions`. Leave `issueKey` empty to use the work item the user is viewing.
+- There is only a plan in words ("I'm going to add Redis for sessions"): call `check-proposal` with the plan as `proposal`. Name the concrete technologies, vendors and regions; the tool matches on them.
+
+## Judge each decision
+
+`get-applicable-decisions` returns the work item's summary and description, and a list of decisions with `whyItApplies` and `watchTermsFound`.
+
+For each decision, read the decision `statement` and then the work item text, and decide:
+
+- **Conflicts**: the work, done as written, would break the rule in the statement.
+- **Complies**: the work is consistent with the statement, or is not the kind of work the statement is about.
+- **Needs a human call**: the work item is too vague to tell, or it depends on a detail that is not written down. Say what detail is missing.
+
+`watchTermsFound` only tells you a word appeared. It does not tell you which way the work goes. "Remove the last MongoDB collection" contains "mongodb" and complies with a Postgres-only rule. Read the sentence around the term.
+
+If the short record is not enough to judge, call `get-decision` for the full rationale and the alternatives that were rejected. The rejected alternatives are often exactly what a conflicting work item proposes.
+
+## Report
+
+Lead with one line giving the overall result. Then one entry per decision, most serious first:
+
+- 🔴 **PRC-3 Personal data of EU customers stays in EU regions**: conflicts. The work item says "stream every checkout event, including email and delivery address, to the us-east warehouse". Legal decided this to avoid per-vendor transfer assessments. Either pseudonymise the events and use the EU warehouse, or ask the owners to supersede PRC-3.
+
+For a conflict, always give both ways forward: change the work, or supersede the decision. Never suggest quietly working around a decision.
+
+## Log the verdicts
+
+After reporting, call `log-precedent-check` once for each decision where you reached "conflicts" or "complies", with a one or two sentence `explanation` quoting the work item. Do not log "needs a human call"; leave those for a person.
+
+`log-precedent-check` is only available when you were given a work item key. Skip it for a `check-proposal` on a plan with no work item.
+
+## Errors
+
+- "The work item was not found or you cannot see it": tell the user the key could not be read and ask them to confirm it.
+- An empty `decisions` list is a real answer: nothing recorded governs this work. Say so plainly.

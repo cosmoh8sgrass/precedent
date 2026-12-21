@@ -1,0 +1,33 @@
+import { invoke, router, rovo, showFlag } from '@forge/bridge';
+
+/** Calls a backend resolver and unwraps its { ok, data | error } envelope. */
+export async function call(name, payload = {}) {
+  const result = await invoke(name, payload);
+  if (!result?.ok) throw new Error(result?.error || 'Something went wrong. Please try again.');
+  return result.data;
+}
+
+let session = null;
+
+export function setSession(boot) {
+  session = boot;
+}
+
+export const getSession = () => session;
+
+/** Opens Rovo chat on the Precedent agent with a prompt already sent. */
+export function askAgent(prompt) {
+  return rovo.open({ type: 'forge', agentName: session.agent.name, agentKey: session.agent.key, prompt });
+}
+
+export const rovoEnabled = () => rovo.isEnabled();
+
+export const hubUrl = (path = '') => `${session.siteUrl}/jira/apps/${session.appId}/${session.environmentId}${path}`;
+export const issueUrl = (key) => `${session.siteUrl}/browse/${key}`;
+
+export const openInNewTab = (url) => router.open(url);
+export const goTo = (url) => router.navigate(url);
+
+export function notify(title, type = 'success', description) {
+  showFlag({ id: `precedent-${Date.now()}`, title, description, type, isAutoDismiss: true });
+}

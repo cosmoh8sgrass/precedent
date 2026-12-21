@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { detectDecision, suggestTitle } from '../src/engine/detect.js';
+
+test('finds the sentence that records a decision inside a longer comment', () => {
+  const found = detectDecision(
+    'Talked this through with security and payments. We decided to keep card data out of our systems entirely and tokenise with the provider vault. Will update the diagram tomorrow.'
+  );
+  assert.equal(found.pattern, 'we-decided');
+  assert.equal(found.excerpt, 'We decided to keep card data out of our systems entirely and tokenise with the provider vault.');
+});
+
+test('recognises the common ways a call gets written down', () => {
+  for (const text of [
+    'Decision: going with at-least-once delivery, consumers must be idempotent.',
+    "After the spike we're going with the managed queue instead of our own broker.",
+    'Going forward, all public endpoints require an idempotency key.',
+    'Legal has signed off on storing invoices for seven years.',
+  ]) {
+    assert.ok(detectDecision(text), text);
+  }
+});
+
+test('questions and open debates are not decisions', () => {
+  for (const text of [
+    'Have we decided which queue to use for webhook delivery?',
+    'We agreed to meet on Thursday, but the vendor is still undecided on pricing.',
+    'Should we go with the managed queue or run our own broker here?',
+    'Looks good to me, merging this after the tests pass.',
+  ]) {
+    assert.equal(detectDecision(text), null, text);
+  }
+});
+
+test('the suggested title drops the lead-in and keeps the substance', () => {
+  assert.equal(suggestTitle('We decided to keep card data out of our systems entirely; tokens only.'), 'Keep card data out of our systems entirely');
+  assert.equal(suggestTitle('Decision: going with at-least-once delivery.'), 'Going with at-least-once delivery');
+});

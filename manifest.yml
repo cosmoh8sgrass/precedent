@@ -1,0 +1,417 @@
+app:
+  id: ari:cloud:ecosystem::app/da4192a5-dc2d-414c-bf1b-1081ff07d1a9
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  rovo:
+    tag: precdnt
+    description: Team decision memory. Find, check and record the decisions that govern work.
+    keywords:
+      - decisions
+      - adr
+      - guardrails
+      - conflicts
+
+modules:
+  jira:globalPage:
+    - key: precedent-hub
+      resource: ui
+      resolver:
+        function: fn-resolver
+      title: Precedent
+      layout: native
+
+  jira:issueContext:
+    - key: precedent-issue-context
+      resource: ui
+      resolver:
+        function: fn-resolver
+      title: Precedent
+      label: Precedent
+      description: Decisions that govern this work item.
+      status:
+        type: lozenge
+        value:
+          label: Decisions
+          type: default
+      dynamicProperties:
+        function: fn-panel-status
+  trigger:
+    - key: issue-events
+      function: fn-issue-event
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+    - key: comment-events
+      function: fn-comment-event
+      events:
+        - avi:jira:commented:issue
+      filter:
+        ignoreSelf: true
+    - key: lifecycle-events
+      function: fn-lifecycle
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+
+  scheduledTrigger:
+    - key: daily-sweep
+      function: fn-daily-sweep
+      interval: day
+
+  sql:
+    - key: precedent-db
+      engine: mysql
+
+  graph:connector:
+    - key: precedent-decisions
+      name: Precedent
+      capabilities:
+        replicatesPermissions: false
+        syncFidelity: mirror
+        supportsIncrementalSync: true
+      icons:
+        light: https://raw.githubusercontent.com/cosmoh8sgrass/precedent/main/static/brand/icon-light.png
+        dark: https://raw.githubusercontent.com/cosmoh8sgrass/precedent/main/static/brand/icon-dark.png
+      objectTypes:
+        - atlassian:document
+      datasource:
+        onConnectionChange:
+          function: fn-connection
+  rovo:agent:
+    - key: precedent-agent
+      name: Precedent
+      description: Knows what your team has already decided. Checks work against recorded decisions, records new ones from a discussion, and flags decisions that need another look.
+      prompt: resource:agent;prompt.txt
+      conversationStarters:
+        - Check this work item against our decisions
+        - Record the decision from this discussion
+        - What have we decided about databases?
+        - Which decisions need review?
+      actions:
+        - search-decisions
+        - get-decision
+        - get-applicable-decisions
+        - get-work-item-discussion
+        - check-proposal
+        - record-decision
+        - supersede-decision
+        - log-precedent-check
+        - list-decisions-for-review
+      skills:
+        - precedent-check
+        - decision-capture
+        - decision-review
+
+  rovo:skill:
+    - key: precedent-check
+      source:
+        dir: skills/precedent-check
+      dependencies:
+        tools:
+          - get-applicable-decisions
+          - check-proposal
+          - get-decision
+          - log-precedent-check
+    - key: decision-capture
+      source:
+        dir: skills/decision-capture
+      dependencies:
+        tools:
+          - get-work-item-discussion
+          - search-decisions
+          - record-decision
+          - supersede-decision
+    - key: decision-review
+      source:
+        dir: skills/decision-review
+      dependencies:
+        tools:
+          - list-decisions-for-review
+          - get-decision
+          - supersede-decision
+
+  rovo:mcp:
+    - key: precedent-mcp
+      name: Precedent
+      tools:
+        - check-proposal
+        - search-decisions
+        - get-decision
+        - get-applicable-decisions
+        - get-work-item-discussion
+        - record-decision
+        - supersede-decision
+        - log-precedent-check
+        - list-decisions-for-review
+
+  action:
+    - key: check-proposal
+      name: Check a proposal against team decisions
+      function: fn-check-proposal
+      actionVerb: GET
+      description: Check a planned change against the team's recorded decisions BEFORE starting work. Use first whenever you are about to choose a technology, store or move data, or change an API or user flow. Returns likely conflicts and related decisions.
+      inputs:
+        proposal:
+          title: Proposal
+          type: string
+          required: true
+          description: What you intend to build or change, in one to five sentences. Name the concrete technologies, vendors, regions and approaches.
+        projectKey:
+          title: Space key
+          type: string
+          required: false
+          description: Optional Jira space (project) key the work belongs to, such as PAY.
+
+    - key: search-decisions
+      name: Search recorded decisions
+      function: fn-search
+      actionVerb: GET
+      description: Search the team's recorded decisions by topic. Use when someone asks what was decided about something, why something is done a certain way, or whether a topic is already settled.
+      inputs:
+        query:
+          title: Query
+          type: string
+          required: true
+          description: The topic to look for, such as "database for new services" or "EU customer data".
+        includeHistory:
+          title: Include history
+          type: boolean
+          required: false
+          description: Set true to also return superseded and retired decisions. Default false.
+        limit:
+          title: Limit
+          type: integer
+          required: false
+          description: Maximum number of decisions to return. Default 6, maximum 15.
+
+    - key: get-decision
+      name: Get a decision
+      function: fn-get-decision
+      actionVerb: GET
+      description: Get the full record of one decision by key, with its statement, rationale, rejected alternatives, consequences, what it replaced, what replaced it, and recent checks of work against it.
+      inputs:
+        decisionKey:
+          title: Decision key
+          type: string
+          required: true
+          description: The decision key, such as PRC-12.
+
+    - key: get-applicable-decisions
+      name: Get decisions that apply to a work item
+      function: fn-applicable
+      actionVerb: GET
+      description: List every recorded decision that governs a Jira work item and why it applies, including decisions inherited through the Teamwork Graph. Also returns the work item's text so you can judge compliance.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, such as PAY-142. Leave empty to use the work item the user is viewing.
+
+    - key: get-work-item-discussion
+      name: Get a work item's discussion
+      function: fn-discussion
+      actionVerb: GET
+      description: Read a Jira work item's description and comment thread. Use before recording a decision made in a discussion, so the record reflects what people actually agreed.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, such as PAY-142. Leave empty to use the work item the user is viewing.
+
+    - key: record-decision
+      name: Record a decision
+      function: fn-record
+      actionVerb: CREATE
+      description: Record a decision the team has made so it is remembered and enforced. Only use after the user confirms the wording. Always supply watchTerms.
+      inputs:
+        title:
+          title: Title
+          type: string
+          required: true
+          description: A short imperative title, such as "PostgreSQL is the only primary datastore for new services".
+        statement:
+          title: Statement
+          type: string
+          required: true
+          description: What was decided, stated as a rule someone could check work against. One to three sentences.
+        rationale:
+          title: Rationale
+          type: string
+          required: true
+          description: Why this was decided. The reasons, evidence or constraints that drove it.
+        alternativesConsidered:
+          title: Alternatives considered
+          type: string
+          required: false
+          description: Options that were rejected, separated by semicolons, each as "option - why rejected".
+        consequences:
+          title: Consequences
+          type: string
+          required: false
+          description: What this decision makes harder or commits the team to.
+        watchTerms:
+          title: Watch terms
+          type: string
+          required: true
+          description: Three to eight comma-separated lower-case words or phrases that would appear in work that CONFLICTS with this decision, such as the rejected options ("mongodb, dynamodb").
+        appliesTo:
+          title: Applies to
+          type: string
+          required: false
+          description: Comma-separated scope. Work item keys (PAY-100) cover an epic and everything under it, space keys (PAY) a whole space. Also "label:x", "component:x" or "everyone". Defaults to the source work item.
+        sourceWorkItemKey:
+          title: Source work item
+          type: string
+          required: false
+          description: The work item where the decision was made, such as PAY-142. Leave empty to use the work item the user is viewing.
+        status:
+          title: Status
+          type: string
+          required: false
+          description: '"accepted" (default) for a decision that is in force, or "proposed" for one awaiting sign-off.'
+        reviewInDays:
+          title: Review in days
+          type: integer
+          required: false
+          description: Number of days after which the decision should be reviewed, such as 180. Omit for no review date.
+
+    - key: supersede-decision
+      name: Replace a decision
+      function: fn-supersede
+      actionVerb: UPDATE
+      description: Replace a decision with a new one when the team has changed its mind. The old one is kept as history and the new one inherits its scope. Only use after the user confirms.
+      inputs:
+        decisionKey:
+          title: Decision being replaced
+          type: string
+          required: true
+          description: The key of the decision being replaced, such as PRC-12.
+        title:
+          title: New title
+          type: string
+          required: true
+          description: Title of the new decision.
+        statement:
+          title: New statement
+          type: string
+          required: true
+          description: What is now decided, stated as a rule someone could check work against.
+        rationale:
+          title: Rationale
+          type: string
+          required: true
+          description: What changed, and why the earlier decision no longer holds.
+        alternativesConsidered:
+          title: Alternatives considered
+          type: string
+          required: false
+          description: Options that were rejected, separated by semicolons, each as "option - why rejected".
+        watchTerms:
+          title: Watch terms
+          type: string
+          required: false
+          description: Comma-separated words that would appear in work that conflicts with the NEW decision. Omit to keep the old ones.
+
+    - key: log-precedent-check
+      name: Log a check of work against a decision
+      function: fn-log-check
+      actionVerb: CREATE
+      description: Record your verdict after judging whether a work item complies with or conflicts with a decision. It appears on the work item's Precedent panel. Call once per decision you judged.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, such as PAY-142. Leave empty to use the work item the user is viewing.
+        decisionKey:
+          title: Decision key
+          type: string
+          required: true
+          description: The decision key, such as PRC-12.
+        verdict:
+          title: Verdict
+          type: string
+          required: true
+          description: Either "conflicts" or "complies".
+        explanation:
+          title: Explanation
+          type: string
+          required: true
+          description: One or two sentences explaining the verdict, quoting the part of the work item that matters.
+
+    - key: list-decisions-for-review
+      name: List decisions that need review
+      function: fn-review
+      actionVerb: GET
+      description: List decisions that need attention, namely those past their review date, those new work keeps colliding with, and those still only proposed.
+      inputs:
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: Optional note on why the review is being requested. Not used for filtering.
+
+  function:
+    - key: fn-resolver
+      handler: index.resolver
+    - key: fn-panel-status
+      handler: index.issueContextStatus
+    - key: fn-issue-event
+      handler: index.onIssueEvent
+    - key: fn-comment-event
+      handler: index.onCommentEvent
+    - key: fn-lifecycle
+      handler: index.onLifecycle
+    - key: fn-daily-sweep
+      handler: index.dailySweep
+    - key: fn-connection
+      handler: index.onConnectionChange
+    - key: fn-check-proposal
+      handler: index.checkProposal
+    - key: fn-search
+      handler: index.searchDecisions
+    - key: fn-get-decision
+      handler: index.getDecision
+    - key: fn-applicable
+      handler: index.getApplicableDecisions
+    - key: fn-discussion
+      handler: index.getWorkItemDiscussion
+    - key: fn-record
+      handler: index.recordDecision
+    - key: fn-supersede
+      handler: index.supersede
+    - key: fn-log-check
+      handler: index.logCheck
+    - key: fn-review
+      handler: index.listForReview
+
+resources:
+  - key: ui
+    path: static/ui/dist
+  - key: agent
+    path: resource/agent
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:issue-status:jira
+    - read:graph:project:jira
+    - read:graph:goal:atlassian
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
+    - write:object:jira
+    - read:object:jira
+    - delete:object:jira
+  content:
+    styles:
+      - unsafe-inline

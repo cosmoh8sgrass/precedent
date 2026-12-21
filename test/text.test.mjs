@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { adfToText, findWatchTerms, rank, tokenize } from '../src/util/text.js';
+
+test('watch terms match whole words and phrases, in any case', () => {
+  const text = 'Break checkout into a Multi-Step wizard and stream events to the us-east warehouse.';
+  assert.deepEqual(findWatchTerms(text, ['wizard', 'multi-step', 'us-east', 'stepper']), ['wizard', 'multi-step', 'us-east']);
+});
+
+test('a watch term does not match inside a longer word', () => {
+  assert.deepEqual(findWatchTerms('We must keep going with the mongodb plan', ['us', 'go', 'mongo']), []);
+});
+
+test('watch terms that end in punctuation still match', () => {
+  assert.deepEqual(findWatchTerms('Rewrite the parser in C++, then port it to node.js.', ['c++', 'node.js']), ['c++', 'node.js']);
+});
+
+test('ranking puts the decision that shares rare words first and drops unrelated ones', () => {
+  const docs = [
+    { id: 'postgres', text: 'PostgreSQL is the only primary datastore for new services' },
+    { id: 'flags', text: 'Every customer-facing change ships behind a feature flag' },
+    { id: 'eu', text: 'Personal data of EU customers stays in EU regions' },
+  ];
+  const ranked = rank('Pick a primary datastore for the billing service', docs);
+  assert.equal(ranked[0].id, 'postgres');
+  assert.ok(ranked[0].terms.includes('datastore'));
+  assert.ok(!ranked.some((r) => r.id === 'eu'));
+});
+
+test('different forms of a word are treated as the same word', () => {
+  assert.deepEqual(tokenize('services caches stored databases'), tokenize('service cache storing database'));
+});
+
+test('filler words carry no weight', () => {
+  assert.equal(tokenize('The service is using a new database').length, 2);
+});
+
+test('a native decision block is labelled when flattened to text', () => {
+  const adf = {
+    type: 'doc',
+    content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Notes from the review.' }] },
+      { type: 'decisionList', content: [{ type: 'decisionItem', attrs: { state: 'DECIDED' }, content: [{ type: 'text', text: 'Use the managed queue.' }] }] },
+    ],
+  };
+  assert.equal(adfToText(adf), 'Notes from the review.\nDecision: Use the managed queue.');
+});
