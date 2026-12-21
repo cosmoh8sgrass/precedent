@@ -1,4 +1,5 @@
 import React from 'react';
+import { openInNewTab, searchUrl } from '../api.js';
 import { Banner, Button, Empty, Icon, IssueLink, Spinner, VerdictLozenge, ago, fullDate, useResolver } from '../ui.jsx';
 
 const SOURCE_LABEL = { manual: 'Recorded by hand', agent: 'Precedent agent', mcp: 'Coding agents (MCP)', jira_comment: 'Captured from comments', jira_issue: 'Captured from work items', sample: 'Sample data' };
@@ -92,10 +93,17 @@ export default function Insights({ go }) {
         </section>
 
         <section className="card card-wide">
-          <h3>
-            <Icon name="warning" />
-            Work that needs a look
-          </h3>
+          <div className="block-head">
+            <h3>
+              <Icon name="warning" />
+              Work that needs a look
+            </h3>
+            {data.openFlags.length ? (
+              <Button kind="subtle" icon="external" onClick={() => openInNewTab(searchUrl('precedentStatus in (conflict, review) ORDER BY updated DESC'))}>
+                Open in Jira search
+              </Button>
+            ) : null}
+          </div>
           {data.openFlags.length ? (
             <ul className="flag-list">
               {data.openFlags.map((flag) => (

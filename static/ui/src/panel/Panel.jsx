@@ -9,9 +9,10 @@ const INHERITED = ['parent', 'blocker', 'goal', 'linked', 'component', 'label'];
 const IN_FORCE = ['applies', 'acknowledged', 'clear'];
 const GROUPS = [
   { id: 'attention', title: 'Needs a decision from you', test: (item) => item.state === 'conflict' || item.state === 'flagged' },
+  { id: 'checked', title: 'Checked, and in line', test: (item) => item.state === 'clear' },
   { id: 'direct', title: 'Recorded on this work item', test: (item) => IN_FORCE.includes(item.state) && item.via[0].kind === 'direct' },
   { id: 'inherited', title: 'Inherited through the graph', test: (item) => IN_FORCE.includes(item.state) && INHERITED.includes(item.via[0].kind) },
-  { id: 'standing', title: 'Standing decisions', folded: true, test: (item) => IN_FORCE.includes(item.state) && !INHERITED.includes(item.via[0].kind) },
+  { id: 'standing', title: 'Standing decisions', folded: true, test: (item) => IN_FORCE.includes(item.state) },
   { id: 'suggested', title: 'Possibly related', test: (item) => item.state === 'suggested' },
 ];
 
@@ -89,10 +90,16 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
             ) : null}
             {state === 'conflict' ? (
               <>
-                <Button kind="primary" icon="swap" onClick={() => openInNewTab(hubUrl(`/decision/${decision.id}/supersede`))}>
+                {/* The two honest ways out: change the work and have it judged again, or change the decision. */}
+                {canAsk ? (
+                  <Button kind="primary" icon="sparkle" onClick={() => onAsk(`${issue.key} was changed. Check it against decision ${decision.key} again, as it is written now, and log your verdict.`)}>
+                    Check again
+                  </Button>
+                ) : null}
+                <Button icon="swap" onClick={() => openInNewTab(hubUrl(`/decision/${decision.id}/supersede`))}>
                   Change the decision
                 </Button>
-                <Button busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'The work was changed to follow the decision.')}>
+                <Button kind={canAsk ? 'subtle' : 'primary'} busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'The work was changed to follow the decision.')}>
                   Work now complies
                 </Button>
               </>
@@ -209,7 +216,8 @@ export default function Panel() {
       </header>
 
       {GROUPS.map((group) => {
-        const members = items.filter(group.test);
+        // Each decision is listed once, in the first group it fits.
+        const members = items.filter((item) => GROUPS.find((g) => g.test(item)) === group);
         if (!members.length) return null;
         const open = !group.folded || unfolded;
         return (

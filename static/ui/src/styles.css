@@ -980,6 +980,12 @@ button {
   gap: 12px;
 }
 
+.block-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .statement {
   padding: 16px 20px;
   border-left: 4px solid var(--pc-brand);
@@ -1666,6 +1672,11 @@ button {
   grid-column: 1 / -1;
 }
 
+/* The longest card stands next to two others, so the grid ends level. */
+.setup-tall {
+  grid-row: span 2;
+}
+
 /* Lets a row holding one long unbreakable string (the MCP address) shrink with its card. */
 .setup-card > * {
   min-width: 0;
@@ -1765,6 +1776,11 @@ button {
 
 .starter .icon {
   color: var(--pc-discovery);
+}
+
+.starter code {
+  font-family: var(--pc-mono);
+  font-size: 12px;
 }
 
 .copy-row {

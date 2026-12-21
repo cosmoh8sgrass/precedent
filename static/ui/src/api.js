@@ -30,6 +30,7 @@ export const rovoEnabled = () => rovo.isEnabled();
 
 export const hubUrl = (path = '') => `${session.siteUrl}/jira/apps/${session.appId}/${session.environmentId}${path}`;
 export const issueUrl = (key) => `${session.siteUrl}/browse/${key}`;
+export const searchUrl = (jql) => `${session.siteUrl}/issues/?jql=${encodeURIComponent(jql)}`;
 
 export const openInNewTab = (url) => router.open(url);
 export const goTo = (url) => router.navigate(url);

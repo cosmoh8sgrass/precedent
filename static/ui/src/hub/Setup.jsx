@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { askAgent, call, notify } from '../api.js';
+import { askAgent, call, notify, openInNewTab, searchUrl } from '../api.js';
 import { Banner, Button, Icon, IssueLink, Lozenge, Spinner, Toggle, ago, useResolver } from '../ui.jsx';
 
 const STARTERS = ['Does moving checkout sessions to a NoSQL document store go against anything we decided?', 'Which decisions are overdue for review?', 'Draft a decision record from the discussion on this work item.'];
@@ -194,17 +194,17 @@ function Graph() {
   );
 }
 
-function Agents({ boot, canAsk }) {
+function CopyRow({ text }) {
   const [copied, setCopied] = useState(false);
-  const address = useRef(null);
+  const shown = useRef(null);
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(boot.mcpUrl);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // Jira may not let the frame use the clipboard. Selecting the address still lets the person copy it.
+      // Jira may not let the frame use the clipboard. Selecting the text still lets the person copy it.
       const range = document.createRange();
-      range.selectNodeContents(address.current);
+      range.selectNodeContents(shown.current);
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
@@ -214,6 +214,51 @@ function Agents({ boot, canAsk }) {
     setTimeout(() => setCopied(false), 1800);
   }
 
+  return (
+    <div className="copy-row">
+      <code ref={shown}>{text}</code>
+      <Button icon={copied ? 'check' : 'copy'} onClick={copy}>
+        {copied ? 'Copied' : 'Copy'}
+      </Button>
+    </div>
+  );
+}
+
+const SEARCHES = ['precedentStatus = conflict', 'precedentStatus in (conflict, review)', 'precedentDecision = "PRC-1"'];
+const WORKFLOW_PROMPT = 'Check this work item against our recorded decisions. Log a verdict with log-precedent-check for every decision whose watch terms were found.';
+
+/** What makes decisions count outside this app: Jira search, and the workflow work moves through. */
+function Workflow() {
+  return (
+    <section className="card setup-card setup-tall">
+      <h3>
+        <Icon name="swap" />
+        In your workflow, filters and boards
+      </h3>
+      <p>Let the agent check work as it moves, and stop work that goes against a decision before anyone starts on it. An admin sets this up per workflow.</p>
+      <ol className="steps">
+        <li>Open a space's settings, then Workflows, and edit the workflow.</li>
+        <li>Choose Add agent, pick Precedent and an early transition such as Selected for Development, and give it this prompt:</li>
+      </ol>
+      <CopyRow text={WORKFLOW_PROMPT} />
+      <ol className="steps" start="3">
+        <li>Choose Add rule, then Precedent, and put “No open conflict with a recorded decision” on the transition that starts the work, such as In Progress.</li>
+        <li>Update the workflow. The agent asks a person to confirm each verdict, and only a confirmed conflict stops the work.</li>
+      </ol>
+      <p>Every checked work item also carries its status, so it can be searched, filtered and used in automation rules:</p>
+      <div className="starters">
+        {SEARCHES.map((jql) => (
+          <button type="button" key={jql} className="starter" onClick={() => openInNewTab(searchUrl(jql))}>
+            <Icon name="search" />
+            <code>{jql}</code>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Agents({ boot, canAsk }) {
   return (
     <>
       <section className="card setup-card">
@@ -242,12 +287,7 @@ function Agents({ boot, canAsk }) {
           Coding agents, over MCP
         </h3>
         <p>The same tools are exposed as an MCP server, so a coding agent can ask what has been decided before it writes code, and record what it decided afterwards.</p>
-        <div className="copy-row">
-          <code ref={address}>{boot.mcpUrl}</code>
-          <Button icon={copied ? 'check' : 'copy'} onClick={copy}>
-            {copied ? 'Copied' : 'Copy'}
-          </Button>
-        </div>
+        <CopyRow text={boot.mcpUrl} />
         <ol className="steps">
           <li>An admin opens Atlassian Administration, then Apps, Sites, this site, Connected apps, selects Precedent and turns on the tools to expose.</li>
           <li>Add the address above to your client as a remote MCP server.</li>
@@ -297,6 +337,7 @@ export default function Setup({ boot, go, canAsk, setInboxCount }) {
       <SampleData go={go} setInboxCount={setInboxCount} />
       <Graph />
       <Agents boot={boot} canAsk={canAsk} />
+      <Workflow />
       <Automation boot={boot} />
     </div>
   );

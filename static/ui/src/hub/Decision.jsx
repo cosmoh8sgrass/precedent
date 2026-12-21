@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { askAgent, call, notify } from '../api.js';
+import { askAgent, call, notify, openInNewTab, searchUrl } from '../api.js';
 import { AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Spinner, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, useAskAndWatch, usePeople, useResolver } from '../ui.jsx';
 
 const SOURCE_LABEL = {
@@ -311,11 +311,18 @@ export default function Decision({ id, go, canAsk }) {
                 <Icon name="check" />
                 Checks against this decision
               </h3>
-              {decision.watchTerms.length && ['accepted', 'proposed'].includes(decision.status) ? (
-                <Button icon="search" busy={busy === 'open-work'} onClick={checkOpenWork}>
-                  Check open work
-                </Button>
-              ) : null}
+              <div className="block-actions">
+                {checks.length && ['accepted', 'proposed'].includes(decision.status) ? (
+                  <Button kind="subtle" icon="external" onClick={() => openInNewTab(searchUrl(`precedentDecision = "${decision.key}" ORDER BY updated DESC`))}>
+                    Open in Jira search
+                  </Button>
+                ) : null}
+                {decision.watchTerms.length && ['accepted', 'proposed'].includes(decision.status) ? (
+                  <Button icon="search" busy={busy === 'open-work'} onClick={checkOpenWork}>
+                    Check open work
+                  </Button>
+                ) : null}
+              </div>
             </div>
             {checks.length ? (
               <ul className="checks">
