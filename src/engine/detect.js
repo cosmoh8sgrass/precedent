@@ -1,8 +1,12 @@
 import { splitSentences, truncate } from '../util/text.js';
 
+// A label only counts when it opens the sentence and is set off by a colon or a spaced dash.
+// Anywhere else these are ordinary words: "decision-making", "expected outcome: ...".
+const LABEL = String.raw`^\W*(decision|decided|resolution|outcome|final call|verdict)\s*(?::|\s[-–—]\s)\s*`;
+
 // Phrases people actually use when a call has been made, ordered from most to least explicit.
 const PATTERNS = [
-  { name: 'explicit', regex: /\b(decision|decided|resolution|outcome|final call|verdict)\s*[:\-–]\s*\S/i },
+  { name: 'explicit', regex: new RegExp(`${LABEL}\\S`, 'i') },
   { name: 'we-decided', regex: /\b(we|i|team|the team|leadership|legal|security|product)(?:['’]ve| have| has)?\s+(decided|agreed|concluded|settled on|signed off on|approved|ruled out)\b/i },
   { name: 'going-with', regex: /\b(we(?:['’]re| are| will|['’]ll)?|let['’]s|team is)\s+(going with|go with|going ahead with|standardi[sz]ing on|sticking with|committing to)\b/i },
   { name: 'policy', regex: /\b(going forward|from now on|as of today|effective immediately),?\s+(we|all|every|no)\b/i },
@@ -33,7 +37,7 @@ export function detectDecision(text) {
 /** Turns a detected sentence into a short working title the user can edit. */
 export function suggestTitle(excerpt) {
   const cleaned = String(excerpt || '')
-    .replace(/^\s*(decision|decided|resolution|outcome|final call|verdict)\s*[:\-–]\s*/i, '')
+    .replace(new RegExp(LABEL, 'i'), '')
     .replace(/^\s*(so|ok|okay|after discussion|update|fyi)[,:]?\s+/i, '')
     .replace(/^\s*(we|i|team|the team)(?:['’]ve| have| has)?\s+(decided|agreed|concluded)\s+(to|that|on)?\s*/i, '')
     .replace(/\s+/g, ' ')

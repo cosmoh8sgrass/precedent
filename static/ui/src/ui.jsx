@@ -332,6 +332,7 @@ const VIA_TEXT = {
   global: () => 'Applies to everyone',
   watch: (v) => `Mentions ${v.label}`,
   similar: (v) => `Similar wording: ${v.label}`,
+  checked: () => 'Checked on this work item',
 };
 const VIA_ICON = { direct: 'issue', parent: 'parent', blocker: 'blocker', goal: 'goal', linked: 'linked', component: 'component', label: 'label', project: 'project', global: 'global', watch: 'watch', similar: 'sparkle' };
 

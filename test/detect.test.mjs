@@ -36,3 +36,24 @@ test('the suggested title drops the lead-in and keeps the substance', () => {
   assert.equal(suggestTitle('We decided to keep card data out of our systems entirely; tokens only.'), 'Keep card data out of our systems entirely');
   assert.equal(suggestTitle('Decision: going with at-least-once delivery.'), 'Going with at-least-once delivery');
 });
+
+test('a decision word in the middle of an ordinary sentence is not a decision', () => {
+  for (const text of [
+    'This change improves decision-making for the whole support team.',
+    'Expected outcome: the page loads in under two seconds.',
+    'Icons must be resolution-independent on every display.',
+  ]) {
+    assert.equal(detectDecision(text), null, text);
+  }
+});
+
+test('a line that opens with the decision word and a separator is a decision', () => {
+  for (const text of [
+    'Decision: we will keep one relational database.',
+    'Outcome - we go with option B',
+    'Notes from the sync.\n- Verdict – ship the smaller change first.',
+  ]) {
+    assert.equal(detectDecision(text)?.pattern, 'explicit', text);
+  }
+  assert.equal(suggestTitle('Outcome - we go with option B'), 'We go with option B');
+});

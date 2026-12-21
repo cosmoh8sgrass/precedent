@@ -45,3 +45,30 @@ test('a native decision block is labelled when flattened to text', () => {
   };
   assert.equal(adfToText(adf), 'Notes from the review.\nDecision: Use the managed queue.');
 });
+
+test('words outside the Latin alphabet survive tokenising', () => {
+  assert.deepEqual(tokenize('Größe'), tokenize('größe'));
+  assert.ok(tokenize('Größe')[0].includes('ö'));
+  assert.equal(tokenize('Одна реляционная база данных').length, 4);
+  assert.equal(tokenize('データベース は 一つ').length, 2);
+  assert.deepEqual(tokenize('हिंदी भाषा'), ['हिंदी', 'भाषा']);
+});
+
+test('ranking works for text outside the Latin alphabet', () => {
+  const docs = [
+    { id: 'size', text: 'Die Größe des Pakets bleibt unter einem Megabyte' },
+    { id: 'greeting', text: 'Viele Grüße an alle im Team' },
+    { id: 'database', text: 'Одна реляционная база данных для новых сервисов' },
+  ];
+  assert.deepEqual(rank('Größe', docs).map((r) => r.id), ['size']);
+  assert.deepEqual(rank('база данных', docs).map((r) => r.id), ['database']);
+});
+
+test('a watch term also matches its plural', () => {
+  assert.deepEqual(findWatchTerms('Evaluate document stores for the catalogue', ['document store']), ['document store']);
+  assert.deepEqual(findWatchTerms('Two wizards and three message buses', ['wizard', 'message bus']), ['wizard', 'message bus']);
+});
+
+test('plural matching does not turn a term into a different word', () => {
+  assert.deepEqual(findWatchTerms('The analytic view uses wizardry and goes far', ['analytics', 'us', 'wizard', 'go']), []);
+});

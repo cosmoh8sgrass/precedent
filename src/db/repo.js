@@ -1,4 +1,5 @@
 import { sql } from '@forge/sql';
+import { kvs } from '@forge/kvs';
 import { ensureSchema } from './schema.js';
 import { parseJson } from '../util/text.js';
 
@@ -15,6 +16,17 @@ export function parseDecisionId(value) {
 }
 
 const now = () => new Date().toISOString();
+
+// The highest decision number ever handed out. The table alone cannot say: once the newest
+// decision is deleted its number looks free, and old links and comments would then point at
+// whatever is recorded next.
+const NUMBER_MARK_KEY = 'decisions:highest-number';
+
+const numberMark = async () => Number(await kvs.get(NUMBER_MARK_KEY)) || 0;
+
+async function raiseNumberMark(number) {
+  if (number > (await numberMark())) await kvs.set(NUMBER_MARK_KEY, number);
+}
 
 async function query(text, params = []) {
   await ensureSchema();
@@ -110,21 +122,24 @@ export async function insertDecision(input) {
   ];
 
   // The id is the number people see and quote (PRC-12), so it is handed out here, one after
-  // another. The database's own counter jumps by tens of thousands between its servers.
+  // another, and never twice. The database's own counter jumps by tens of thousands between its
+  // servers.
   let id = null;
   for (let attempt = 0; attempt < 6 && id === null; attempt += 1) {
-    const [{ next }] = await query('SELECT COALESCE(MAX(id), 0) + 1 AS next FROM decisions');
+    const [[{ highest }], mark] = await Promise.all([query('SELECT COALESCE(MAX(id), 0) AS highest FROM decisions'), numberMark()]);
+    const next = Math.max(Number(highest), mark) + 1;
     const rows = await query(
       `INSERT IGNORE INTO decisions
         (id, title, statement, rationale, alternatives, consequences, status, watch_terms, tags, deciders, decided_at,
          review_by, source_type, source_ref, source_url, created_by, created_at, updated_at, seq, is_sample)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-      [Number(next), ...values]
+      [next, ...values]
     );
     // Nothing inserted means someone else recorded a decision at the same moment and took the number.
-    if (rows.affectedRows === 1) id = Number(next);
+    if (rows.affectedRows === 1) id = next;
   }
   if (id === null) throw new Error('Could not allocate a decision number');
+  await raiseNumberMark(id);
 
   await replaceAnchors(id, input.anchors || []);
   return getDecision(id);
@@ -185,14 +200,20 @@ export async function listDecisions({ statuses } = {}) {
   return attachAnchors(rows.map(toDecision));
 }
 
-export async function deleteDecision(id) {
-  await query('DELETE FROM anchors WHERE decision_id = ?', [id]);
-  await query('DELETE FROM checks WHERE decision_id = ?', [id]);
-  await query('DELETE FROM events WHERE decision_id = ?', [id]);
-  await query('UPDATE candidates SET decision_id = NULL, status = ? WHERE decision_id = ?', ['new', id]);
-  await query('UPDATE decisions SET superseded_by = NULL, status = ? WHERE superseded_by = ?', ['accepted', id]);
-  await query('DELETE FROM decisions WHERE id = ?', [id]);
+export async function deleteDecisions(ids) {
+  if (!ids.length) return;
+  // Also covers decisions recorded before numbers were tracked, and a mark that was never written.
+  await raiseNumberMark(Math.max(...ids.map(Number)));
+  const list = placeholders(ids);
+  await query(`DELETE FROM anchors WHERE decision_id IN (${list})`, ids);
+  await query(`DELETE FROM checks WHERE decision_id IN (${list})`, ids);
+  await query(`DELETE FROM events WHERE decision_id IN (${list})`, ids);
+  await query(`UPDATE candidates SET decision_id = NULL, status = ? WHERE decision_id IN (${list})`, ['new', ...ids]);
+  await query(`UPDATE decisions SET superseded_by = NULL, status = ? WHERE superseded_by IN (${list})`, ['accepted', ...ids]);
+  await query(`DELETE FROM decisions WHERE id IN (${list})`, ids);
 }
+
+export const deleteDecision = (id) => deleteDecisions([id]);
 
 export async function predecessorsOf(id) {
   const rows = await query('SELECT * FROM decisions WHERE superseded_by = ? ORDER BY id', [id]);
@@ -272,6 +293,11 @@ export async function insertFlagOnce(check) {
     ]
   );
   return rows.affectedRows === 1;
+}
+
+/** Removes the automatic flag of one decision on one work item, and nothing anyone decided. */
+export async function deleteFlag(decisionId, issueId) {
+  await query("DELETE FROM checks WHERE dedupe_key = ? AND verdict = 'flagged'", [`flag:${decisionId}:${issueId}`]);
 }
 
 /**
@@ -397,9 +423,9 @@ export async function counts() {
 }
 
 export async function deleteSampleData() {
-  const rows = await query('SELECT id FROM decisions WHERE is_sample = 1');
-  for (const row of rows) await deleteDecision(row.id);
-  return rows.map((row) => row.id);
+  const ids = (await query('SELECT id FROM decisions WHERE is_sample = 1')).map((row) => row.id);
+  await deleteDecisions(ids);
+  return ids;
 }
 
 export async function deleteCandidatesForIssues(issueIds) {

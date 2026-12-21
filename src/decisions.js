@@ -2,6 +2,7 @@ import * as repo from './db/repo.js';
 import { canBrowse, getIssue, getProject, needsConsent, searchIssues } from './jira.js';
 import { governedWork, spaceWork } from './graph/twg.js';
 import { pushDecisions, removeDecisions } from './graph/connector.js';
+import { parseScopeToken } from './engine/scope.js';
 import { parseList, truncate } from './util/text.js';
 
 const STATUSES = ['proposed', 'accepted', 'superseded', 'retired'];
@@ -82,13 +83,11 @@ export async function resolveScope(scopeText, { asUser = true, viewer = null, fa
   const visible = async (target) => asUser || !viewer || canBrowse(viewer, target);
   for (const token of parseList(scopeText)) {
     const value = token.trim();
-    if (/^(global|everyone|all|org|organisation|organization|company)$/i.test(value)) {
+    const { kind: kindHint, body } = parseScopeToken(value);
+    if (kindHint === 'global') {
       anchors.push({ kind: 'global', ref: '*', label: 'Everyone' });
       continue;
     }
-    const tagged = value.match(/^(project|space|label|component|issue|epic)\s*[:=]?\s*(.+)$/i);
-    const kindHint = tagged ? tagged[1].toLowerCase() : null;
-    const body = (tagged ? tagged[2] : value).trim();
 
     if (kindHint === 'label' || kindHint === 'component') {
       anchors.push({ kind: kindHint, ref: body.toLowerCase(), label: body });
@@ -132,7 +131,9 @@ async function publish(decision) {
   return decision;
 }
 
-export async function createDecision(raw, actor) {
+// `publishNow: false` is for callers that record several decisions and send them to the graph in
+// one request afterwards.
+export async function createDecision(raw, actor, { publishNow = true } = {}) {
   const input = normalizeDecision(raw);
   const decision = await repo.insertDecision({
     status: 'accepted',
@@ -142,7 +143,7 @@ export async function createDecision(raw, actor) {
     createdBy: actor,
   });
   await repo.logEvent(decision.id, 'created', actor, { source: decision.sourceType });
-  return publish(decision);
+  return publishNow ? publish(decision) : decision;
 }
 
 export async function editDecision(id, raw, actor) {
@@ -167,7 +168,7 @@ export async function editDecision(id, raw, actor) {
  * Replaces a decision with a new one and keeps the old one as history. The successor inherits
  * scope and watch terms unless told otherwise, so guardrails do not silently disappear.
  */
-export async function supersedeDecision(id, raw, actor) {
+export async function supersedeDecision(id, raw, actor, { publishNow = true } = {}) {
   const previous = await repo.getDecision(id);
   if (!previous) throw new InputError(`Decision ${repo.decisionKey(id)} does not exist.`);
   if (previous.status === 'superseded') throw new InputError(`${previous.key} is already superseded.`);
@@ -185,6 +186,7 @@ export async function supersedeDecision(id, raw, actor) {
   const retired = await repo.updateDecision(id, { status: 'superseded', supersededBy: successor.id });
   await repo.logEvent(id, 'superseded', actor, { by: successor.key });
   await repo.logEvent(successor.id, 'created', actor, { supersedes: previous.key });
+  if (!publishNow) return successor;
   await publish(retired);
   return publish(successor);
 }

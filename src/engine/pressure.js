@@ -1,0 +1,37 @@
+import { ACTIVE_STATUSES } from '../db/repo.js';
+
+/**
+ * Where each work item stands against each decision: the newest check per pair.
+ * Expects checks newest first, the order the database returns them in, and keeps that order.
+ */
+export function standingChecks(checks) {
+  const latest = new Map();
+  for (const check of checks) {
+    const pair = `${check.decisionId}:${check.issueId}`;
+    if (!latest.has(pair)) latest.set(pair, check);
+  }
+  return [...latest.values()];
+}
+
+/**
+ * Drops checks against decisions that were superseded, retired or deleted. Nobody has to act on
+ * work that goes against a decision which no longer holds.
+ */
+export function againstDecisionsInForce(checks, decisions) {
+  const inForce = new Set(decisions.filter((d) => ACTIVE_STATUSES.includes(d.status)).map((d) => d.id));
+  return checks.filter((check) => inForce.has(check.decisionId));
+}
+
+export const isOpen = (check) => check.verdict === 'flagged' || check.verdict === 'conflicts';
+
+/** Counts per decision: { [decisionId]: { open, conflicts, cleared } }. */
+export function pressureByDecision(standing) {
+  const pressure = {};
+  for (const check of standing) {
+    const entry = (pressure[check.decisionId] ||= { open: 0, conflicts: 0, cleared: 0 });
+    if (check.verdict === 'flagged') entry.open += 1;
+    else if (check.verdict === 'conflicts') entry.conflicts += 1;
+    else if (check.verdict === 'complies' || check.verdict === 'acknowledged') entry.cleared += 1;
+  }
+  return pressure;
+}

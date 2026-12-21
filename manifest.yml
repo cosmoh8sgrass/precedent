@@ -410,8 +410,6 @@ permissions:
     - read:graph:issue-status:jira
     - read:graph:project:jira
     - read:graph:goal:atlassian
-    - read:graph:team:atlassian
-    - read:graph:user:atlassian
     - write:object:jira
     - read:object:jira
     - delete:object:jira

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { view } from '@forge/bridge';
 import { askAgent, rovoEnabled } from '../api.js';
 import { Button, Icon, Mark } from '../ui.jsx';
+import Check from './Check.jsx';
 import Decisions from './Decisions.jsx';
 import Decision from './Decision.jsx';
 import Editor from './Editor.jsx';
@@ -11,6 +12,7 @@ import Setup from './Setup.jsx';
 
 const TABS = [
   { id: 'decisions', path: '/', label: 'Decisions', icon: 'list' },
+  { id: 'check', path: '/check', label: 'Check a plan', icon: 'watch' },
   { id: 'inbox', path: '/inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'insights', path: '/insights', label: 'Insights', icon: 'chart' },
   { id: 'setup', path: '/setup', label: 'Setup', icon: 'setup' },
@@ -30,7 +32,7 @@ function parseRoute(pathname) {
       candidateId: parts[1] === 'inbox' ? Number(parts[2]) : null,
     };
   }
-  if (['inbox', 'insights', 'setup'].includes(parts[0])) return { view: parts[0], tab: parts[0] };
+  if (['check', 'inbox', 'insights', 'setup'].includes(parts[0])) return { view: parts[0], tab: parts[0] };
   return { view: 'decisions', tab: 'decisions' };
 }
 
@@ -110,6 +112,7 @@ export default function Hub({ boot }) {
         {route.view === 'decision' ? <Decision key={route.id} id={route.id} {...shared} /> : null}
         {route.view === 'edit' || route.view === 'supersede' ? <Editor key={`${route.view}-${route.id}`} mode={route.view} id={route.id} {...shared} /> : null}
         {route.view === 'new' ? <Editor key={`new-${route.issueKey}-${route.candidateId}`} mode="new" issueKey={route.issueKey} candidateId={route.candidateId} {...shared} /> : null}
+        {route.view === 'check' ? <Check {...shared} /> : null}
         {route.view === 'inbox' ? <Inbox {...shared} /> : null}
         {route.view === 'insights' ? <Insights {...shared} /> : null}
         {route.view === 'setup' ? <Setup {...shared} /> : null}

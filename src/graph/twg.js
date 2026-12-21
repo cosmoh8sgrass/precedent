@@ -67,7 +67,10 @@ async function run(queryText, variables) {
       return null;
     }
     // Some relationship kinds can fail on their own; the rest of the answer is still used.
-    if (body?.errors?.length) console.warn('Teamwork Graph answered in part', body.errors.map((e) => e?.extensions?.classification || 'error').join(', '));
+    if (body?.errors?.length) {
+      const failed = [...new Set(body.errors.map((e) => `${e?.path?.[0] || 'query'}: ${e?.extensions?.classification || 'error'}`))];
+      console.warn('Teamwork Graph answered in part.', failed.join('; '));
+    }
     return body?.data || null;
   } catch (error) {
     console.warn('Teamwork Graph request failed', error?.message || error);

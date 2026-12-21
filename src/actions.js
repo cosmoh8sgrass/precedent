@@ -1,9 +1,11 @@
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
+import { assessProposal } from './engine/proposal.js';
+import { findDecisions } from './engine/search.js';
 import { canBrowse, getComments, getIssue, whoAmI } from './jira.js';
 import { InputError, createDecision, decisionDetail, recordCheck, resolveScope, supersedeDecision } from './decisions.js';
-import { findWatchTerms, rank, truncate } from './util/text.js';
+import { truncate } from './util/text.js';
 import { decisionUrl, getSite, issueUrl, rememberSite } from './site.js';
 
 /**
@@ -89,25 +91,13 @@ async function accessFor(actor) {
   };
 }
 
-function searchIn(decisions, text, limit) {
-  const ranked = rank(
-    text,
-    decisions.map((d) => ({
-      id: d.id,
-      text: `${d.key} ${d.title} ${d.title} ${d.statement} ${d.rationale} ${d.tags.join(' ')} ${d.watchTerms.join(' ')} ${d.anchors.map((a) => a.label).join(' ')}`,
-    }))
-  );
-  const byId = new Map(decisions.map((d) => [d.id, d]));
-  return ranked.slice(0, limit).map((r) => ({ decision: byId.get(r.id), score: r.score, terms: r.terms }));
-}
-
 export async function searchDecisions(payload, context) {
   return guarded('search decisions', payload, context, async ({ site }) => {
     const text = String(payload.query || '').trim();
     const includeHistory = payload.includeHistory === true || payload.includeHistory === 'true';
     const decisions = await repo.listDecisions(includeHistory ? {} : { statuses: repo.ACTIVE_STATUSES });
     const limit = Math.min(Math.max(Number(payload.limit) || 6, 1), 15);
-    const matches = text ? searchIn(decisions, text, limit).map((m) => m.decision) : decisions.slice(0, limit);
+    const matches = text ? findDecisions(decisions, text, limit) : decisions.slice(0, limit);
     return {
       ok: true,
       total: decisions.length,
@@ -163,8 +153,8 @@ export async function getApplicableDecisions(payload, context) {
       decisions: evaluation.items.map((item) => ({
         ...brief(item.decision, site),
         whyItApplies: item.via.map((v) => {
-          const labels = { direct: 'recorded on this work item', parent: 'inherited from parent', blocker: 'inherited from a blocking item', linked: 'from a linked item', goal: 'inherited from goal', project: 'applies to the whole space', label: 'applies to label', component: 'applies to component', global: 'applies to everyone', watch: 'mentions watched term(s)', similar: 'similar wording' };
-          return `${labels[v.kind] || v.kind}${v.label && !['direct', 'global'].includes(v.kind) ? ` ${v.label}` : ''}`;
+          const labels = { direct: 'recorded on this work item', parent: 'inherited from parent', blocker: 'inherited from a blocking item', linked: 'from a linked item', goal: 'inherited from goal', project: 'applies to the whole space', label: 'applies to label', component: 'applies to component', global: 'applies to everyone', watch: 'mentions watched term(s)', similar: 'similar wording', checked: 'a verdict was logged on this work item' };
+          return `${labels[v.kind] || v.kind}${v.label && !['direct', 'global', 'checked'].includes(v.kind) ? ` ${v.label}` : ''}`;
         }),
         watchTermsFound: item.signal,
         currentState: item.state,
@@ -196,35 +186,32 @@ export async function getWorkItemDiscussion(payload, context) {
   });
 }
 
+/** The proposal check in the shape both the agent tool and the hub's "Check a plan" page use. */
+export async function proposalReport({ proposal: raw, projectKey }, site) {
+  const proposal = String(raw || '').trim();
+  if (proposal.length < 8) throw new InputError('Describe the change you intend to make in a sentence or two.');
+  const decisions = await repo.listDecisions({ statuses: repo.ACTIVE_STATUSES });
+  const found = assessProposal(proposal, decisions, { projectKey }).map(({ decision, watchTermsFound }) => ({
+    ...brief(decision, site),
+    watchTermsFound,
+    relevance: watchTermsFound.length ? 'likely conflict' : 'related',
+  }));
+  return {
+    checkedAgainst: decisions.length,
+    likelyConflicts: found.filter((r) => r.relevance === 'likely conflict').length,
+    decisions: found,
+  };
+}
+
 export async function checkProposal(payload, context) {
   return guarded('check proposal', payload, context, async ({ site }) => {
-    const proposal = String(payload.proposal || '').trim();
-    if (proposal.length < 8) throw new InputError('Describe the change you intend to make in a sentence or two.');
-    const decisions = await repo.listDecisions({ statuses: repo.ACTIVE_STATUSES });
-
-    const scopeKey = String(payload.projectKey || '').trim().toUpperCase();
-    const inScope = (d) =>
-      !scopeKey || d.anchors.some((a) => a.kind === 'global' || a.label.toUpperCase().includes(scopeKey) || a.label.toUpperCase().startsWith(`${scopeKey}-`));
-
-    const similar = new Map(searchIn(decisions, proposal, 8).map((m) => [m.decision.id, m]));
-    const results = [];
-    for (const decision of decisions) {
-      const hits = findWatchTerms(proposal, decision.watchTerms);
-      const match = similar.get(decision.id);
-      if (!hits.length && !(match && match.score >= 1.6 && inScope(decision))) continue;
-      results.push({ ...brief(decision, site), watchTermsFound: hits, relevance: hits.length ? 'likely conflict' : 'related', _order: hits.length ? 0 : 1, _score: match?.score || 0 });
-    }
-    results.sort((a, b) => a._order - b._order || b._score - a._score);
-    const trimmed = results.slice(0, 8).map(({ _order, _score, ...rest }) => rest);
-    const conflicts = trimmed.filter((r) => r.relevance === 'likely conflict').length;
+    const report = await proposalReport(payload, site);
     return {
       ok: true,
-      checkedAgainst: decisions.length,
-      likelyConflicts: conflicts,
-      decisions: trimmed,
-      guidance: conflicts
+      ...report,
+      guidance: report.likelyConflicts
         ? 'STOP before implementing. The proposal touches something a recorded decision rules on. Read each statement: if the proposal contradicts it, either change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. Do not silently work around a decision.'
-        : trimmed.length
+        : report.decisions.length
           ? 'No direct conflict found. Follow the related decisions listed and mention them in your summary.'
           : 'No recorded decision covers this. Proceed, and if you make a significant choice, offer to record it with record-decision.',
     };

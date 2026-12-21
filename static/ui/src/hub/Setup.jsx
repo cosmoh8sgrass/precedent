@@ -55,7 +55,7 @@ function SampleData({ go, setInboxCount }) {
         See it working in a minute
       </h3>
       <p>
-        Creates a small, realistic scenario in a space you choose: a checkout rebuild with seven recorded decisions and five new work items, three of which go against a decision. Sample work items are real Jira work items; sample decisions are marked and can be removed in one click.
+        Creates a small, realistic scenario in a space you choose: a checkout rebuild with eight recorded decisions and six new work items, four of which run into a decision. Sample work items are real Jira work items; sample decisions are marked and can be removed in one click.
       </p>
       {error ? (
         <Banner tone="danger" icon="warning" title="That did not work">
@@ -74,7 +74,7 @@ function SampleData({ go, setInboxCount }) {
             ))}
           </select>
           <Button kind="primary" busy={busy === 'load'} disabled={!projectKey || Boolean(busy)} onClick={() => run('load')}>
-            Create sample scenario
+            {result ? 'Create again' : 'Create sample scenario'}
           </Button>
           <Button kind="subtle" busy={busy === 'clear'} disabled={Boolean(busy)} onClick={() => run('clear')}>
             Remove sample decisions
@@ -83,7 +83,7 @@ function SampleData({ go, setInboxCount }) {
       ) : (
         <p className="muted">You need permission to create work items in at least one space.</p>
       )}
-      {busy === 'load' ? <p className="hint">Creating work items and decisions. This takes about twenty seconds.</p> : null}
+      {busy === 'load' ? <p className="hint">Creating work items and decisions. This takes about ten seconds.</p> : null}
       {result ? (
         <div className="sample-result">
           <strong>
@@ -91,19 +91,36 @@ function SampleData({ go, setInboxCount }) {
           </strong>
           <ol>
             <li>
-              Open <IssueLink issueKey={result.issues.sessionStore} /> (session store). The Precedent panel on the right shows the decision it runs into, and why it applies.
+              Open <IssueLink issueKey={result.issues.sessionStore} /> (session store). The Precedent panel on the right shows the decision it runs into, and why. Choose <em>Check with Precedent</em> for the agent's verdict.
             </li>
             <li>
-              Open <IssueLink issueKey={result.issues.stepper} /> (progress stepper). It inherits a decision from its parent {result.issues.epic ? <IssueLink issueKey={result.issues.epic} /> : 'epic'}.
+              Open <IssueLink issueKey={result.issues.cache} /> (delivery estimates). It trips the same watch term but stays inside the decision. The agent tells the two apart.
             </li>
             <li>
-              Check the{' '}
+              Open <IssueLink issueKey={result.issues.stepper} /> (progress stepper).{' '}
+              {result.issues.epic ? (
+                <>
+                  It inherits a decision from its parent <IssueLink issueKey={result.issues.epic} />.
+                </>
+              ) : (
+                'It is covered by a decision recorded on the whole space.'
+              )}
+            </li>
+            <li>
+              Open <IssueLink issueKey={result.issues.savedCards} /> (saved cards).{' '}
+              {result.linked ? (
+                <>
+                  It inherits a decision from <IssueLink issueKey={result.issues.sessionStore} />, the work item that blocks it.{' '}
+                </>
+              ) : null}
+              A decision made in its comments is waiting in the{' '}
               <button type="button" className="text-link" onClick={() => go('/inbox')}>
                 Inbox
               </button>
-              : a decision was spotted in a comment on <IssueLink issueKey={result.issues.savedCards} />.
+              .
             </li>
           </ol>
+          <p className="hint">Creating the scenario again adds new work items. The earlier ones stay in the space.</p>
         </div>
       ) : null}
     </section>

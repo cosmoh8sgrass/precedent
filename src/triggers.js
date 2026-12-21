@@ -1,13 +1,12 @@
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
-import { evaluateIssue, persistFlags } from './engine/applicability.js';
+import { clearStaleFlags, evaluateIssue, persistFlags } from './engine/applicability.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
+import { updateMatters } from './engine/events.js';
 import { addComment, doc, getIssue, link, paragraph, panel, strong, text } from './jira.js';
 import { syncAll } from './graph/connector.js';
 import { adfToText } from './util/text.js';
 import { decisionUrl, getSettings, getSite, issueUrl, rememberSite } from './site.js';
-
-const NEWBORN_MS = 15000;
 
 const cloudIdFrom = (context) => context?.installContext?.split('/').pop() || context?.cloudId || null;
 
@@ -36,6 +35,7 @@ function flagComment(fresh, site) {
 /**
  * Runs when a work item is created or edited: checks it against recorded decisions and, when a
  * new potential conflict appears, records the flag and tells the people working on the item.
+ * Flags that the edit made untrue are taken away again.
  */
 export async function onIssueEvent(event, context) {
   const issueRef = event?.issue?.id || event?.issue?.key;
@@ -46,21 +46,16 @@ export async function onIssueEvent(event, context) {
   if (cloudId) await rememberSite({ cloudId });
 
   const created = event.eventType === 'avi:jira:created:issue';
+  const changes = event.changelog?.items;
 
-  // Skip edits that cannot change the outcome (status moves, assignee changes and so on).
-  let worthChecking = settings.autoFlag;
-  if (worthChecking && event.eventType === 'avi:jira:updated:issue') {
-    const relevant = ['summary', 'description', 'labels', 'Component', 'components', 'Parent', 'IssueParentAssociation', 'Link', 'Epic Link'];
-    const changed = (event.changelog?.items || []).map((item) => item.field);
-    if (changed.length && !changed.some((field) => relevant.includes(field))) worthChecking = false;
-  }
+  // Asked before the work item is read, so an edit that cannot change the outcome costs nothing.
+  let worthChecking = settings.autoFlag && (created || updateMatters(changes));
 
   // The event carries no description, so the work item is read once and shared below.
   const issue = worthChecking || (settings.detectDecisions && created) ? await getIssue(issueRef) : null;
 
-  // Jira follows every "created" with an "updated" a few milliseconds later. The created run
-  // already checks the item; letting both run would split one warning into two comments.
-  if (worthChecking && !created && issue.created && Date.now() - Date.parse(issue.created) < NEWBORN_MS) worthChecking = false;
+  // Asked again now that the creation time is known.
+  if (worthChecking && !created) worthChecking = updateMatters(changes, issue.created);
 
   const evaluation = worthChecking ? await evaluateIssue({ issueIdOrKey: issueRef, cloudId, asUser: false, issue }) : null;
 
@@ -80,6 +75,7 @@ export async function onIssueEvent(event, context) {
     return;
   }
 
+  const cleared = await clearStaleFlags(evaluation);
   const fresh = await flagAndNotify(evaluation, settings);
   report('issue-event', {
     issue: evaluation.issue.key,
@@ -87,6 +83,7 @@ export async function onIssueEvent(event, context) {
     relationships: evaluation.context.source,
     tally: evaluation.tally,
     newFlags: fresh.map((item) => item.decision.key),
+    clearedFlags: cleared.map(repo.decisionKey),
     captured,
   });
 }

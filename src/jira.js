@@ -16,6 +16,7 @@ async function readJson(response, what) {
     const body = await response.text().catch(() => '');
     const error = new Error(`${what} failed with ${response.status}: ${body.slice(0, 300)}`);
     error.status = response.status;
+    error.body = body;
     throw error;
   }
   // Some writes (creating a link, for one) answer 201 with nothing in the body.
@@ -86,7 +87,9 @@ export async function addComment(idOrKey, adfBody, { asUser = false } = {}) {
   const response = await client(asUser).requestJira(route`/rest/api/3/issue/${idOrKey}/comment`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body: adfBody }),
+    // On a service space a plain comment goes to the customer. This marks it as an internal
+    // note there; other spaces ignore the property.
+    body: JSON.stringify({ body: adfBody, properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
   });
   return readJson(response, `Commenting on ${idOrKey}`);
 }
@@ -132,6 +135,30 @@ export async function searchIssues(jql, { asUser = true, max = 25, fields = 'sum
     type: issue.fields?.issuetype?.name || '',
     projectKey: issue.fields?.project?.key || '',
   }));
+}
+
+const BULK_FETCH_MAX = 100;
+
+/**
+ * Of the given work item ids, the ones the current person can open, as a Set of ids.
+ * Jira leaves out what they may not see and what no longer exists. A search for
+ * "issue in (...)" would not do: it fails outright on the first id that is gone.
+ */
+export async function visibleIssueIds(ids, { asUser = true } = {}) {
+  const batches = [];
+  for (let start = 0; start < ids.length; start += BULK_FETCH_MAX) batches.push(ids.slice(start, start + BULK_FETCH_MAX));
+  const found = await Promise.all(
+    batches.map(async (batch) => {
+      const response = await client(asUser).requestJira(route`/rest/api/3/issue/bulkfetch`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issueIdsOrKeys: batch, fields: ['summary'] }),
+      });
+      const data = await readJson(response, 'Checking which issues are visible');
+      return (data?.issues || []).map((issue) => String(issue.id));
+    })
+  );
+  return new Set(found.flat());
 }
 
 /** The person using the app right now. Asking is also what triggers Forge's consent prompt. */

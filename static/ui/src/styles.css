@@ -50,6 +50,9 @@ body {
   font-family: var(--pc-font);
   font-size: 14px;
   line-height: 1.45;
+  /* A pasted address or an error code has no place to break and would push a column wider than
+     the work item panel. */
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -631,6 +634,69 @@ button {
   color: var(--pc-on-primary);
   font-size: 11px;
   font-weight: 700;
+}
+
+/* Prose written by people or returned by Jira. `anywhere` also lets the grid column holding it
+   shrink, which `break-word` on the body does not. */
+.p-body p,
+.p-candidate p,
+.block p,
+.banner,
+.row-statement,
+.status-list small,
+.hint {
+  overflow-wrap: anywhere;
+}
+
+/* ---- check a plan --------------------------------------------------------------------------- */
+
+.check,
+.check-result {
+  display: grid;
+  gap: 16px;
+}
+
+.check-form {
+  display: grid;
+  gap: 12px;
+}
+
+.check-form p {
+  color: var(--pc-subtle);
+}
+
+.check-form textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--pc-border);
+  border-radius: 6px;
+  background: var(--ds-background-input, var(--pc-surface));
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.check-form textarea:focus {
+  outline: 0;
+  border-color: var(--pc-focus);
+  box-shadow: 0 0 0 1px var(--pc-focus);
+}
+
+.check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.check-examples {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  font-size: 13px;
+}
+
+.check-examples .text-link {
+  text-align: left;
 }
 
 /* ---- decision log --------------------------------------------------------------------------- */
@@ -1533,6 +1599,11 @@ button {
   grid-column: 1 / -1;
 }
 
+/* Lets a row holding one long unbreakable string (the MCP address) shrink with its card. */
+.setup-card > * {
+  min-width: 0;
+}
+
 .setup-card > p {
   color: var(--pc-subtle);
   max-width: 78ch;
@@ -1589,6 +1660,10 @@ button {
 .status-list li > div {
   display: grid;
   gap: 2px;
+}
+
+.status-list .lozenge {
+  justify-self: start;
 }
 
 .status-list strong {

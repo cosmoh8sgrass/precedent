@@ -1,8 +1,10 @@
 import Resolver from '@forge/resolver';
+import { proposalReport } from './actions.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
-import { getIssue, getUsers, needsConsent, whoAmI } from './jira.js';
+import { againstDecisionsInForce, isOpen, pressureByDecision, standingChecks } from './engine/pressure.js';
+import { getIssue, getUsers, needsConsent, visibleIssueIds, whoAmI } from './jira.js';
 import { ping } from './graph/twg.js';
 import { connectionStatus, syncAll } from './graph/connector.js';
 import {
@@ -16,9 +18,12 @@ import {
   supersedeDecision,
 } from './decisions.js';
 import { loadSampleData, clearSampleData, listWritableProjects, sampleScenario } from './seed.js';
-import { AGENT_KEY, AGENT_NAME, appIds, getSettings, rememberSite, saveSettings } from './site.js';
+import { AGENT_KEY, AGENT_NAME, appIds, getSettings, getSite, rememberSite, saveSettings } from './site.js';
 
 const resolver = new Resolver();
+
+// The most work items Jira reports on in one request.
+const VISIBILITY_LOOKUP_MAX = 100;
 
 /**
  * Wraps a handler so the UI always receives { ok, data } or { ok: false, error }.
@@ -45,6 +50,26 @@ const requireId = (value) => {
   if (!id) throw new InputError('Missing decision id.');
   return id;
 };
+
+const issueIdsOf = (rows) => [...new Set(rows.map((row) => row.issueId).filter(Boolean).map(String))];
+
+/**
+ * Returns a test for "may the current person see the work item this row came from".
+ * Checks and inbox entries carry text copied from work items, and the hub is open to everyone on
+ * the site, so that text is only shown to people who could have read it in Jira.
+ */
+async function viewerCanSee(issueIds) {
+  if (!issueIds.length) return () => true;
+  try {
+    const visible = await visibleIssueIds(issueIds);
+    return (row) => !row.issueId || visible.has(String(row.issueId));
+  } catch (error) {
+    if (needsConsent(error)) throw error;
+    // A hub that goes blank whenever this lookup fails would be worse than the gap it closes.
+    console.warn('Could not check which work items the viewer can see; showing all', error?.message || error);
+    return () => true;
+  }
+}
 
 define('bootstrap', async (_payload, context) => {
   // Asked first and on its own: a person who has not granted access yet gets Forge's consent
@@ -74,22 +99,15 @@ define('bootstrap', async (_payload, context) => {
 define('decisions.list', async () => {
   const [decisions, counts, checks] = await Promise.all([repo.listDecisions(), repo.counts(), repo.recentChecks(400)]);
   // Per-decision activity, so the log can show where each decision is under pressure.
-  const pressure = {};
-  const latest = new Map();
-  for (const check of [...checks].reverse()) latest.set(`${check.decisionId}:${check.issueId}`, check);
-  for (const check of latest.values()) {
-    const entry = (pressure[check.decisionId] ||= { open: 0, conflicts: 0, cleared: 0 });
-    if (check.verdict === 'flagged') entry.open += 1;
-    else if (check.verdict === 'conflicts') entry.conflicts += 1;
-    else if (check.verdict === 'complies' || check.verdict === 'acknowledged') entry.cleared += 1;
-  }
+  const pressure = pressureByDecision(againstDecisionsInForce(standingChecks(checks), decisions));
   return { decisions, counts, pressure };
 });
 
 define('decisions.get', async ({ id }, context) => {
   const detail = await decisionDetail(requireId(id), { cloudId: context.cloudId });
   if (!detail) throw new InputError('That decision no longer exists.');
-  return detail;
+  const canSee = await viewerCanSee(issueIdsOf(detail.checks));
+  return { ...detail, checks: detail.checks.filter(canSee) };
 });
 
 define('decisions.save', async ({ id, decision }, context) => {
@@ -122,7 +140,11 @@ define('issue.check', async ({ issueKey, decisionId, verdict, explanation }, con
   return { recorded: true };
 });
 
-define('inbox.list', async () => ({ candidates: await repo.listCandidates('new') }));
+define('inbox.list', async () => {
+  const candidates = await repo.listCandidates('new');
+  const canSee = await viewerCanSee(issueIdsOf(candidates));
+  return { candidates: candidates.filter(canSee) };
+});
 
 define('inbox.resolve', async ({ id, action, decision }, context) => {
   const candidate = await repo.getCandidate(Number(id));
@@ -149,41 +171,44 @@ define('insights', async () => {
   const [decisions, checks, counts] = await Promise.all([repo.listDecisions(), repo.recentChecks(500), repo.counts()]);
   const byId = new Map(decisions.map((d) => [d.id, d]));
 
-  const latest = new Map();
-  for (const check of [...checks].reverse()) latest.set(`${check.decisionId}:${check.issueId}`, check);
-  const current = [...latest.values()];
+  const standing = standingChecks(checks);
+  // Only decisions still in force can be under pressure; a flag on a replaced one is history.
+  const open = againstDecisionsInForce(standing, decisions).filter(isOpen);
+  const known = checks.filter((c) => byId.has(c.decisionId));
 
   const contested = new Map();
-  for (const check of current) {
-    if (!['flagged', 'conflicts'].includes(check.verdict)) continue;
-    contested.set(check.decisionId, (contested.get(check.decisionId) || 0) + 1);
-  }
+  for (const check of open) contested.set(check.decisionId, (contested.get(check.decisionId) || 0) + 1);
+
+  // One lookup covers both lists below: the newest checks first, then as many open ones as fit.
+  // A row that did not fit is left out rather than shown unchecked.
+  const canSee = await viewerCanSee(issueIdsOf([...known.slice(0, 30), ...open]).slice(0, VISIBILITY_LOOKUP_MAX));
 
   return {
     counts,
     reviewDue: decisions.filter((d) => d.reviewDue).map((d) => ({ id: d.id, key: d.key, title: d.title, reviewBy: d.reviewBy })),
     // A decision that keeps colliding with new work is either unknown or wrong; both need attention.
     contested: [...contested.entries()]
-      .filter(([id]) => byId.has(id))
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
       .map(([id, hits]) => ({ id, key: byId.get(id).key, title: byId.get(id).title, hits })),
-    openFlags: current
-      .filter((c) => ['flagged', 'conflicts'].includes(c.verdict) && byId.has(c.decisionId))
+    openFlags: open
+      .filter(canSee)
       .slice(0, 25)
       .map((c) => ({ ...c, decisionKey: byId.get(c.decisionId).key, decisionTitle: byId.get(c.decisionId).title })),
-    recent: checks
-      .filter((c) => byId.has(c.decisionId))
+    recent: known
+      .filter(canSee)
       .slice(0, 12)
       .map((c) => ({ ...c, decisionKey: byId.get(c.decisionId).key, decisionTitle: byId.get(c.decisionId).title })),
     bySource: decisions.reduce((acc, d) => ({ ...acc, [d.sourceType]: (acc[d.sourceType] || 0) + 1 }), {}),
     totals: {
       decisions: decisions.length,
-      caught: current.filter((c) => ['flagged', 'conflicts'].includes(c.verdict)).length,
-      resolved: current.filter((c) => ['complies', 'acknowledged'].includes(c.verdict)).length,
+      caught: open.length,
+      resolved: standing.filter((c) => ['complies', 'acknowledged'].includes(c.verdict)).length,
     },
   };
 });
+
+define('plan.check', async ({ proposal }) => proposalReport({ proposal }, await getSite()));
 
 define('settings.save', async ({ settings }) => saveSettings(settings));
 

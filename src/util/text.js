@@ -23,7 +23,10 @@ function words(text) {
   if (!text) return [];
   return String(text)
     .toLowerCase()
-    .replace(/[^a-z0-9+#.\s/_-]/g, ' ')
+    // Marks are kept with letters: scripts such as Devanagari write their vowels as marks, and
+    // dropping them would cut every word into pieces.
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}+#.\s/_-]/gu, ' ')
     .split(/[\s/_-]+/)
     .map((raw) => raw.replace(/^[.]+|[.]+$/g, ''))
     .map((word) => ({ word, stem: stem(word) }))
@@ -86,6 +89,8 @@ function escapeRegExp(value) {
 /**
  * Finds which watch terms appear in a text as whole words or phrases.
  * \b is not used because terms such as "c++" or "node.js" end in non-word characters.
+ * A term also matches its plural. "es" is only tried after the endings that take it, so that
+ * "go" does not match "goes" and "us" does not match "uses".
  */
 export function findWatchTerms(text, terms) {
   if (!text || !terms?.length) return [];
@@ -93,7 +98,9 @@ export function findWatchTerms(text, terms) {
   for (const raw of terms) {
     const term = String(raw || '').trim();
     if (term.length < 2) continue;
-    const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(term.toLowerCase())}(?![a-z0-9])`, 'i');
+    const lower = term.toLowerCase();
+    const plural = !/[a-z]$/.test(lower) ? '' : lower.length > 2 && /(s|x|z|ch|sh)$/.test(lower) ? '(?:es)?' : 's?';
+    const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(lower)}${plural}(?![a-z0-9])`, 'i');
     if (pattern.test(text)) hits.push(term);
   }
   return hits;

@@ -1,14 +1,7 @@
 import { getIssue, needsConsent } from '../jira.js';
 import { workContext } from '../graph/twg.js';
-import { ACTIVE_STATUSES, findAnchors, insertFlagOnce, latestChecksForIssue, listDecisions, logEvent } from '../db/repo.js';
-import { findWatchTerms, rank } from '../util/text.js';
-
-// Lower number = stronger claim on the work item. Used to order "why this applies" paths.
-const VIA_ORDER = { direct: 0, parent: 1, blocker: 2, goal: 3, linked: 4, component: 5, label: 6, project: 7, global: 8, watch: 9, similar: 10 };
-
-const SUGGESTION_MIN_SCORE = 2.2;
-const SUGGESTION_MIN_TERMS = 2;
-const MAX_SUGGESTIONS = 3;
+import { ACTIVE_STATUSES, deleteFlag, findAnchors, insertFlagOnce, latestChecksForIssue, listDecisions, logEvent } from '../db/repo.js';
+import { assess } from './assess.js';
 
 /**
  * Collects every graph node that can hand a decision down to this work item.
@@ -83,24 +76,13 @@ async function collectSources(issue, cloudId, asUser) {
   return { sources, context };
 }
 
-function stateFor(check, signal, anchored) {
-  if (check?.verdict === 'conflicts') return 'conflict';
-  if (check?.verdict === 'complies') return 'clear';
-  if (check?.verdict === 'acknowledged') return 'acknowledged';
-  if (check?.verdict === 'dismissed') return anchored ? 'applies' : 'hidden';
-  if (signal.length) return 'flagged';
-  return anchored ? 'applies' : 'suggested';
-}
-
-const STATE_ORDER = { conflict: 0, flagged: 1, applies: 2, acknowledged: 3, clear: 4, suggested: 5 };
-
 /**
  * Works out which decisions bear on a work item and why.
  *
  * A decision applies when it is anchored to the work item or to something the item descends
  * from in the graph. Decisions that are not anchored still surface when the item mentions one
  * of their watch terms, or reads like them (BM25), because the dangerous conflicts are the
- * ones nobody thought to link.
+ * ones nobody thought to link. A decision someone has given a verdict on stays as well.
  */
 export async function evaluateIssue({ issueIdOrKey, cloudId, asUser = false, issue: known = null }) {
   const issue = known || (await getIssue(issueIdOrKey, { asUser }));
@@ -122,49 +104,7 @@ export async function evaluateIssue({ issueIdOrKey, cloudId, asUser = false, iss
     viaByDecision.set(anchor.decisionId, list);
   }
 
-  const issueText = `${issue.summary}\n${issue.description}`;
-  const unanchored = active.filter((d) => !viaByDecision.has(d.id));
-  const similarity = new Map(
-    rank(
-      `${issue.summary} ${issue.summary} ${issue.description}`,
-      unanchored.map((d) => ({ id: d.id, text: `${d.title} ${d.title} ${d.statement} ${d.tags.join(' ')} ${d.watchTerms.join(' ')}` }))
-    ).map((r) => [r.id, r])
-  );
-
-  const items = [];
-  let suggestions = 0;
-  for (const decision of active) {
-    const signal = findWatchTerms(issueText, decision.watchTerms);
-    const via = [...(viaByDecision.get(decision.id) || [])];
-    const anchored = via.length > 0;
-
-    if (!anchored) {
-      const similar = similarity.get(decision.id);
-      if (signal.length) {
-        via.push({ kind: 'watch', label: signal.join(', ') });
-      } else if (similar && similar.score >= SUGGESTION_MIN_SCORE && similar.terms.length >= SUGGESTION_MIN_TERMS && suggestions < MAX_SUGGESTIONS) {
-        via.push({ kind: 'similar', label: similar.terms.slice(0, 4).join(', '), score: Number(similar.score.toFixed(2)) });
-        suggestions += 1;
-      } else {
-        continue;
-      }
-    }
-
-    via.sort((a, b) => VIA_ORDER[a.kind] - VIA_ORDER[b.kind]);
-    const check = checks[decision.id] || null;
-    const state = stateFor(check, signal, anchored);
-    if (state === 'hidden') continue;
-    items.push({ decision, via, signal, check, state, anchored });
-  }
-
-  items.sort(
-    (a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || VIA_ORDER[a.via[0].kind] - VIA_ORDER[b.via[0].kind] || b.decision.id - a.decision.id
-  );
-
-  const tally = { conflict: 0, flagged: 0, applies: 0, acknowledged: 0, clear: 0, suggested: 0 };
-  for (const item of items) tally[item.state] += 1;
-
-  return { issue, context, items, tally };
+  return { issue, context, ...assess({ issue, active, viaByDecision, checks }) };
 }
 
 /**
@@ -189,4 +129,14 @@ export async function persistFlags(evaluation, actor = null) {
     fresh.push(item);
   }
   return fresh;
+}
+
+/**
+ * Removes the automatic flags that the latest edit made untrue, so that fixing a work item
+ * clears it everywhere. Verdicts given by a person or an agent are left alone. The flag can be
+ * raised again if the watch term comes back.
+ */
+export async function clearStaleFlags(evaluation) {
+  for (const decisionId of evaluation.staleFlags) await deleteFlag(decisionId, evaluation.issue.id);
+  return evaluation.staleFlags;
 }

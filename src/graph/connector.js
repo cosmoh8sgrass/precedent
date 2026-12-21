@@ -39,7 +39,7 @@ function toDocument(decision, site) {
     lastUpdatedAt: decision.updatedAt,
     permissions: [{ accessControls: [{ principals: [{ type: 'ATLASSIAN_WORKSPACE' }] }] }],
     'atlassian:document': {
-      type: { category: 'document' },
+      type: { category: 'DOCUMENT' },
       content: { mimeType: 'text/plain', text: body },
       labels: ['decision', decision.status, ...decision.tags].slice(0, 20),
     },
@@ -47,7 +47,7 @@ function toDocument(decision, site) {
   if (decision.createdBy) object.createdBy = userRef(decision.createdBy);
   if (decision.deciders.length) object.owners = decision.deciders.map(userRef);
   // This association is what makes a decision show up as linked context on the work item.
-  if (issueRefs.length) object.associations = { set: [{ associationType: 'issueIdOrKeys', values: issueRefs }] };
+  if (issueRefs.length) object.associations = { lastUpdatedAt: decision.updatedAt, set: [{ associationType: 'issueIdOrKeys', values: issueRefs }] };
   return object;
 }
 

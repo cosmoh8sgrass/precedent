@@ -77,10 +77,11 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
                     Check with Precedent
                   </Button>
                 ) : null}
-                <Button busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'Reviewed by a person: this work follows the decision.')}>
+                {/* With the agent on offer it is the one prominent choice; a person's own verdict stays a quiet link. */}
+                <Button kind={canAsk ? 'subtle' : 'default'} busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'Reviewed by a person: this work follows the decision.')}>
                   It complies
                 </Button>
-                <Button busy={busy === `${decision.id}:conflicts`} onClick={() => act('conflicts', 'Reviewed by a person: this work goes against the decision.')}>
+                <Button kind={canAsk ? 'subtle' : 'default'} busy={busy === `${decision.id}:conflicts`} onClick={() => act('conflicts', 'Reviewed by a person: this work goes against the decision.')}>
                   It conflicts
                 </Button>
               </>

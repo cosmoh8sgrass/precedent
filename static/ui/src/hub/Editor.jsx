@@ -14,6 +14,7 @@ function dateOnly(iso) {
   return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 const fromDateInput = (value) => (value ? new Date(`${value}T12:00`).toISOString() : null);
+const today = () => dateOnly(new Date().toISOString());
 const sameAnchor = (a, b) => a.kind === b.kind && String(a.ref) === String(b.ref);
 
 function TermInput({ terms, onChange }) {
@@ -52,16 +53,15 @@ function TermInput({ terms, onChange }) {
           event.preventDefault();
           add(event.clipboardData.getData('text'));
         }}
-        placeholder={terms.length ? 'Add another' : 'nosql, wizard, us-east'}
+        placeholder={terms.length ? 'Add another' : 'nosql, wizard, us-hosted'}
         aria-label="Add a watch term"
       />
     </div>
   );
 }
 
-function ScopePicker({ anchors, onChange }) {
+function ScopePicker({ anchors, onChange, draft, setDraft }) {
   const [projects, setProjects] = useState([]);
-  const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState('');
   const [resolving, setResolving] = useState(false);
 
@@ -158,6 +158,9 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
   const [loading, setLoading] = useState(mode !== 'new' || Boolean(issueKey) || Boolean(candidateId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // Scope text that has been typed but not added yet. Saving adds it first, so a decision meant
+  // for one work item is never recorded against everything.
+  const [scopeDraft, setScopeDraft] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -171,7 +174,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
           setForm({ ...BLANK, ...decision, anchors, reviewBy: dateOnly(decision.reviewBy), decidedAt: dateOnly(decision.decidedAt) });
         } else {
           // The successor keeps the old scope and guardrails; the reasoning is what has to be new.
-          setForm({ ...BLANK, title: decision.title, statement: decision.statement, watchTerms: decision.watchTerms, anchors });
+          setForm({ ...BLANK, decidedAt: today(), title: decision.title, statement: decision.statement, watchTerms: decision.watchTerms, anchors });
         }
       } else if (candidateId) {
         const { candidates } = await call('inbox.list');
@@ -181,13 +184,16 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
         setCandidate(found);
         setForm({
           ...BLANK,
+          decidedAt: today(),
           title: found.suggestedTitle,
           statement: found.excerpt,
           anchors: found.issueId ? [{ kind: 'issue', ref: found.issueId, label: found.issueKey }] : [EVERYONE],
         });
       } else if (issueKey) {
         const result = await call('scope.resolve', { text: issueKey });
-        if (alive && result.anchors.length) setForm({ ...BLANK, anchors: result.anchors });
+        if (alive) setForm({ ...BLANK, decidedAt: today(), anchors: result.anchors.length ? result.anchors : BLANK.anchors });
+      } else {
+        setForm({ ...BLANK, decidedAt: today() });
       }
     }
     prepare()
@@ -205,6 +211,21 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
     event.preventDefault();
     setSaving(true);
     setError('');
+    let anchors = form.anchors;
+    try {
+      if (scopeDraft.trim()) {
+        const typed = await call('scope.resolve', { text: scopeDraft.trim() });
+        if (typed.unresolved.length) throw new Error(`Under "Applies to", ${typed.unresolved.join(', ')} could not be found. Correct it or clear the box, then save again.`);
+        anchors = [...anchors, ...typed.anchors.filter((a) => !anchors.some((b) => sameAnchor(a, b)))];
+        set({ anchors });
+        setScopeDraft('');
+      }
+      if (!anchors.length) throw new Error('Choose what this decision applies to. Pick Everyone if it covers all work.');
+    } catch (failure) {
+      setError(failure.message);
+      setSaving(false);
+      return;
+    }
     const decision = {
       title: form.title,
       statement: form.statement,
@@ -212,7 +233,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
       consequences: form.consequences,
       alternatives: form.alternatives.filter((a) => a.option.trim()),
       watchTerms: form.watchTerms,
-      anchors: form.anchors,
+      anchors,
     };
     // An untouched date is left out, so saving an edit never rewrites when something was decided.
     const dateChanged = (field) => mode !== 'edit' || form[field] !== dateOnly(origin?.[field]);
@@ -313,7 +334,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
               <Icon name="graph" /> Applies to
             </span>
             <span className="field-hint">Work underneath these in the graph inherits the decision: children of an epic, work blocked by an item, everything in a space.</span>
-            <ScopePicker anchors={form.anchors} onChange={(anchors) => set({ anchors })} />
+            <ScopePicker anchors={form.anchors} onChange={(anchors) => set({ anchors })} draft={scopeDraft} setDraft={setScopeDraft} />
           </div>
 
           <div className="field">
