@@ -274,21 +274,25 @@ export async function insertFlagOnce(check) {
   return rows.affectedRows === 1;
 }
 
-/** Latest check per decision for one issue: { [decisionId]: check }. */
+/**
+ * Latest check per decision for one issue: { [decisionId]: check }.
+ * Ordered by time, not id: the database hands out ids in blocks per server, so a newer row can
+ * carry a lower id than an older one.
+ */
 export async function latestChecksForIssue(issueId) {
-  const rows = await query('SELECT * FROM checks WHERE issue_id = ? ORDER BY id ASC', [String(issueId)]);
+  const rows = await query('SELECT * FROM checks WHERE issue_id = ? ORDER BY created_at ASC, id ASC', [String(issueId)]);
   const latest = {};
   for (const row of rows) latest[row.decision_id] = toCheck(row);
   return latest;
 }
 
 export async function checksForDecision(decisionId, limit = 50) {
-  const rows = await query(`SELECT * FROM checks WHERE decision_id = ? ORDER BY id DESC LIMIT ${Number(limit)}`, [decisionId]);
+  const rows = await query(`SELECT * FROM checks WHERE decision_id = ? ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`, [decisionId]);
   return rows.map(toCheck);
 }
 
 export async function recentChecks(limit = 200) {
-  const rows = await query(`SELECT * FROM checks ORDER BY id DESC LIMIT ${Number(limit)}`);
+  const rows = await query(`SELECT * FROM checks ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`);
   return rows.map(toCheck);
 }
 
@@ -335,7 +339,7 @@ export async function insertCandidate(candidate) {
 }
 
 export async function listCandidates(status = 'new') {
-  const rows = await query('SELECT * FROM candidates WHERE status = ? ORDER BY id DESC', [status]);
+  const rows = await query('SELECT * FROM candidates WHERE status = ? ORDER BY created_at DESC, id DESC', [status]);
   return rows.map(toCandidate);
 }
 
@@ -345,7 +349,7 @@ export async function getCandidate(id) {
 }
 
 export async function candidatesForIssue(issueId) {
-  const rows = await query("SELECT * FROM candidates WHERE issue_id = ? AND status = 'new' ORDER BY id DESC", [String(issueId)]);
+  const rows = await query("SELECT * FROM candidates WHERE issue_id = ? AND status = 'new' ORDER BY created_at DESC, id DESC", [String(issueId)]);
   return rows.map(toCandidate);
 }
 
@@ -366,7 +370,7 @@ export async function logEvent(decisionId, type, actor, detail) {
 }
 
 export async function eventsForDecision(decisionId, limit = 40) {
-  const rows = await query(`SELECT * FROM events WHERE decision_id = ? ORDER BY id DESC LIMIT ${Number(limit)}`, [decisionId]);
+  const rows = await query(`SELECT * FROM events WHERE decision_id = ? ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`, [decisionId]);
   return rows.map((row) => ({
     id: row.id,
     type: row.type,

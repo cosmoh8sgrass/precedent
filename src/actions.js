@@ -51,9 +51,14 @@ async function guarded(name, payload, context, handler) {
     await ensureSchema();
     const cloudId = cloudIdOf(payload, context);
     if (cloudId) await rememberSite({ cloudId });
-    return await handler({ actor: actorOf(payload, context), cloudId, site: await getSite() });
+    const result = await handler({ actor: actorOf(payload, context), cloudId, site: await getSite() });
+    console.log(`action ${JSON.stringify({ name, ok: true })}`);
+    return result;
   } catch (error) {
-    if (error instanceof InputError) return { ok: false, error: error.message };
+    if (error instanceof InputError) {
+      console.log(`action ${JSON.stringify({ name, ok: false, refused: error.message })}`);
+      return { ok: false, error: error.message };
+    }
     console.error(`Action ${name} failed`, error?.stack || error);
     return { ok: false, error: `Precedent could not complete "${name}". ${error?.status === 404 ? 'The work item was not found or you cannot see it.' : 'Try again in a moment.'}` };
   }
