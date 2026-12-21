@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { askAgent, call, notify } from '../api.js';
 import { Banner, Button, Icon, IssueLink, Lozenge, Spinner, Toggle, ago, useResolver } from '../ui.jsx';
 
 const STARTERS = ['Does moving checkout sessions to a NoSQL document store go against anything we decided?', 'Which decisions are overdue for review?', 'Draft a decision record from the discussion on this work item.'];
 
-function SampleData({ go }) {
+function SampleData({ go, setInboxCount }) {
   const [projects, setProjects] = useState(null);
   const [projectKey, setProjectKey] = useState('');
   const [busy, setBusy] = useState(null);
@@ -39,6 +39,8 @@ function SampleData({ go }) {
         setResult(null);
         notify(`Removed ${removed} sample decision${removed === 1 ? '' : 's'}`);
       }
+      // Both actions change what is waiting in the inbox.
+      call('inbox.list').then(({ candidates }) => setInboxCount(candidates.length), () => {});
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -177,9 +179,20 @@ function Graph() {
 
 function Agents({ boot, canAsk }) {
   const [copied, setCopied] = useState(false);
+  const address = useRef(null);
 
   async function copy() {
-    await navigator.clipboard.writeText(boot.mcpUrl);
+    try {
+      await navigator.clipboard.writeText(boot.mcpUrl);
+    } catch {
+      // Jira may not let the frame use the clipboard. Selecting the address still lets the person copy it.
+      const range = document.createRange();
+      range.selectNodeContents(address.current);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (!document.execCommand('copy')) return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   }
@@ -213,7 +226,7 @@ function Agents({ boot, canAsk }) {
         </h3>
         <p>The same tools are exposed as an MCP server, so a coding agent can ask what has been decided before it writes code, and record what it decided afterwards.</p>
         <div className="copy-row">
-          <code>{boot.mcpUrl}</code>
+          <code ref={address}>{boot.mcpUrl}</code>
           <Button icon={copied ? 'check' : 'copy'} onClick={copy}>
             {copied ? 'Copied' : 'Copy'}
           </Button>
@@ -261,10 +274,10 @@ function Automation({ boot }) {
   );
 }
 
-export default function Setup({ boot, go, canAsk }) {
+export default function Setup({ boot, go, canAsk, setInboxCount }) {
   return (
     <div className="setup">
-      <SampleData go={go} />
+      <SampleData go={go} setInboxCount={setInboxCount} />
       <Graph />
       <Agents boot={boot} canAsk={canAsk} />
       <Automation boot={boot} />

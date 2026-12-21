@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { events } from '@forge/bridge';
 import { askAgent, call, hubUrl, notify, openInNewTab, rovoEnabled } from '../api.js';
 import { Banner, Button, Icon, Mark, Spinner, StateLozenge, StatusLozenge, Term, Via, useResolver } from '../ui.jsx';
@@ -23,7 +23,7 @@ function summarise(tally) {
   return parts;
 }
 
-function Item({ item, issue, canAsk, onCheck, busy }) {
+function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
   const [open, setOpen] = useState(item.state === 'conflict' || item.state === 'flagged');
   const { decision, via, state, check, signal } = item;
   const act = (verdict, explanation) => onCheck(decision, verdict, explanation);
@@ -73,7 +73,7 @@ function Item({ item, issue, canAsk, onCheck, busy }) {
             {state === 'flagged' ? (
               <>
                 {canAsk ? (
-                  <Button kind="primary" icon="sparkle" onClick={() => askAgent(`Check ${issue.key} against decision ${decision.key}. Tell me whether it conflicts, and what the ways forward are.`)}>
+                  <Button kind="primary" icon="sparkle" onClick={() => onAsk(`Check ${issue.key} against decision ${decision.key}. Tell me whether it conflicts, and what the ways forward are.`)}>
                     Check with Precedent
                   </Button>
                 ) : null}
@@ -147,8 +147,24 @@ export default function Panel() {
     rovoEnabled().then(setCanAsk, () => setCanAsk(false));
   }, []);
 
+  // The agent records its verdict in Precedent, which Jira does not announce to the page. So
+  // after handing over to the agent, the panel looks again every few seconds for a while.
+  const watching = useRef(null);
+  const onAsk = useCallback(
+    (prompt) => {
+      askAgent(prompt);
+      clearInterval(watching.current);
+      const started = Date.now();
+      watching.current = setInterval(() => {
+        if (Date.now() - started > 180000) clearInterval(watching.current);
+        else reload({ quiet: true });
+      }, 5000);
+    },
+    [reload]
+  );
+  useEffect(() => () => clearInterval(watching.current), []);
+
   useEffect(() => {
-    // The agent logs its verdict from the chat sidebar; pick that up without a page reload.
     const subscription = events.on('JIRA_ISSUE_CHANGED', () => reload({ quiet: true }));
     const onFocus = () => reload({ quiet: true });
     window.addEventListener('focus', onFocus);
@@ -225,7 +241,7 @@ export default function Panel() {
             {open ? (
               <ul>
                 {members.map((item) => (
-                  <Item key={item.decision.id} item={item} issue={issue} canAsk={canAsk} onCheck={onCheck} busy={busy} />
+                  <Item key={item.decision.id} item={item} issue={issue} canAsk={canAsk} onCheck={onCheck} onAsk={onAsk} busy={busy} />
                 ))}
               </ul>
             ) : null}
@@ -251,7 +267,7 @@ export default function Panel() {
           Record a decision
         </Button>
         {canAsk ? (
-          <Button icon="sparkle" onClick={() => askAgent(`Check ${issue.key} against our recorded decisions and tell me whether anything conflicts.`)}>
+          <Button icon="sparkle" onClick={() => onAsk(`Check ${issue.key} against our recorded decisions and tell me whether anything conflicts.`)}>
             Ask Precedent
           </Button>
         ) : null}

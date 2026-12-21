@@ -40,14 +40,18 @@ function useRoute() {
   const [pathname, setPathname] = useState(null);
   useEffect(() => {
     let stop = null;
-    view.createHistory().then((created) => {
-      setHistory(created);
-      setPathname(created.location.pathname);
-      stop = created.listen((location) => setPathname(location.pathname));
-    });
+    view.createHistory().then(
+      (created) => {
+        setHistory(created);
+        setPathname(created.location.pathname);
+        stop = created.listen((location) => setPathname(location.pathname));
+      },
+      // Without Jira's history the app still navigates; only the address bar stops following.
+      () => setPathname('/')
+    );
     return () => stop?.();
   }, []);
-  const go = useCallback((to) => history.push(to), [history]);
+  const go = useCallback((to) => (history ? history.push(to) : setPathname(to)), [history]);
   return { pathname, go };
 }
 

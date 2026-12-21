@@ -5,7 +5,15 @@ import { AnchorChip, Banner, Button, Icon, Spinner, Term } from '../ui.jsx';
 const EVERYONE = { kind: 'global', ref: '*', label: 'Everyone' };
 const BLANK = { title: '', statement: '', rationale: '', alternatives: [], consequences: '', watchTerms: [], anchors: [EVERYONE], status: 'accepted', reviewBy: '', decidedAt: '' };
 
-const dateOnly = (iso) => (iso ? iso.slice(0, 10) : '');
+// Date fields are calendar days in the person's own time zone. Storing local noon keeps the day
+// from slipping to the one before or after when someone in another zone reads it.
+const pad = (n) => String(n).padStart(2, '0');
+function dateOnly(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+const fromDateInput = (value) => (value ? new Date(`${value}T12:00`).toISOString() : null);
 const sameAnchor = (a, b) => a.kind === b.kind && String(a.ref) === String(b.ref);
 
 function TermInput({ terms, onChange }) {
@@ -205,9 +213,11 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
       alternatives: form.alternatives.filter((a) => a.option.trim()),
       watchTerms: form.watchTerms,
       anchors: form.anchors,
-      reviewBy: form.reviewBy || null,
     };
-    if (form.decidedAt) decision.decidedAt = form.decidedAt;
+    // An untouched date is left out, so saving an edit never rewrites when something was decided.
+    const dateChanged = (field) => mode !== 'edit' || form[field] !== dateOnly(origin?.[field]);
+    if (dateChanged('reviewBy')) decision.reviewBy = fromDateInput(form.reviewBy);
+    if (form.decidedAt && dateChanged('decidedAt')) decision.decidedAt = fromDateInput(form.decidedAt);
     if (mode !== 'supersede') decision.status = form.status;
     try {
       let saved;

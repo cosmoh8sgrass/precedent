@@ -16,8 +16,14 @@ export function setSession(boot) {
 export const getSession = () => session;
 
 /** Opens Rovo chat on the Precedent agent with a prompt already sent. */
-export function askAgent(prompt) {
-  return rovo.open({ type: 'forge', agentName: session.agent.name, agentKey: session.agent.key, prompt });
+export async function askAgent(prompt) {
+  try {
+    await rovo.open({ type: 'forge', agentName: session.agent.name, agentKey: session.agent.key, prompt });
+    return true;
+  } catch {
+    notify('Rovo chat could not be opened', 'error', 'Check that Rovo is turned on for this site, then try again.');
+    return false;
+  }
 }
 
 export const rovoEnabled = () => rovo.isEnabled();

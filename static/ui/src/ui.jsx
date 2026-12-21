@@ -251,7 +251,9 @@ export function useResolver(name, payload, deps = []) {
         const data = await call(name, payload);
         if (id === request.current) setState({ data, error: null, loading: false });
       } catch (error) {
-        if (id === request.current) setState({ data: null, error: error.message, loading: false });
+        if (id !== request.current) return;
+        // A background refresh that fails leaves what is already on screen alone.
+        setState((s) => (quiet && s.data ? { ...s, loading: false } : { data: null, error: error.message, loading: false }));
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

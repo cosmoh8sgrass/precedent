@@ -149,12 +149,17 @@ export async function editDecision(id, raw, actor) {
   const existing = await repo.getDecision(id);
   if (!existing) throw new InputError(`Decision ${repo.decisionKey(id)} does not exist.`);
   const patch = normalizeDecision(raw, { partial: true });
-  const decision = await repo.updateDecision(id, patch);
-  if (patch.status && patch.status !== existing.status) {
+  // The form sends every field on every save; only real changes are stored and logged.
+  const before = { ...existing, anchors: existing.anchors.map(({ kind, ref, label }) => ({ kind, ref, label })) };
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const changed = Object.keys(patch).filter((field) => !same(patch[field], before[field]));
+  if (!changed.length) return existing;
+  const decision = await repo.updateDecision(id, Object.fromEntries(changed.map((field) => [field, patch[field]])));
+  if (changed.includes('status')) {
     await repo.logEvent(id, 'status_changed', actor, { from: existing.status, to: patch.status });
-  } else {
-    await repo.logEvent(id, 'updated', actor, { fields: Object.keys(patch) });
   }
+  const others = changed.filter((field) => field !== 'status');
+  if (others.length) await repo.logEvent(id, 'updated', actor, { fields: others });
   return publish(decision);
 }
 
