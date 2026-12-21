@@ -34,15 +34,26 @@ export function detectDecision(text) {
   return null;
 }
 
+// How a choice is announced in a chat, and what is left of it once it is a rule.
+const SAID = String.raw`^(?:we(?:['’]re| are|['’]ll| will)(?: be)?|let['’]s|(?:the )?team is)\s+`;
+const AS_RULE = [
+  [new RegExp(`${SAID}(?:going with|go with|going ahead with)\\s+`, 'i'), ''],
+  [new RegExp(`${SAID}standardi([sz])ing on\\s+`, 'i'), 'standardi$1e on '],
+  [new RegExp(`${SAID}sticking with\\s+`, 'i'), 'stick with '],
+  [new RegExp(`${SAID}committing to\\s+`, 'i'), 'commit to '],
+  [/^(?:going forward|from now on|as of today|effective immediately),?\s+/i, ''],
+];
+
 /** Turns a detected sentence into a short working title the user can edit. */
 export function suggestTitle(excerpt) {
-  const cleaned = String(excerpt || '')
+  const said = String(excerpt || '')
     .replace(new RegExp(LABEL, 'i'), '')
     .replace(/^\s*(so|ok|okay|after discussion|update|fyi)[,:]?\s+/i, '')
     // With or without what led up to it: "After the spike we decided to ...".
     .replace(/^(?:[^.;:]{0,60}?[\s,])?(we|i|team|the team)(?:['’]ve| have| has)?\s+(decided|agreed|concluded)\s+(to|that|on)?\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+  const cleaned = AS_RULE.reduce((sentence, [pattern, rule]) => sentence.replace(pattern, rule), said);
   // The reason belongs in the record's "why", so the title ends where the reason starts.
   const firstClause = cleaned.split(/\s[—–-]\s|;|\. |,?\s+(?:so that|so|because|since)\s/i)[0] || cleaned;
   const title = truncate(firstClause, 90).replace(/[.,;:]+$/, '');

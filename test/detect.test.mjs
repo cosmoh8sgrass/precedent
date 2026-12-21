@@ -69,3 +69,12 @@ test('a line that opens with the decision word and a separator is a decision', (
   }
   assert.equal(suggestTitle('Outcome - we go with option B'), 'We go with option B');
 });
+
+test('a title reads as a rule, not as something said in a chat', () => {
+  const title = (text) => suggestTitle(detectDecision(text).excerpt);
+  assert.equal(title('Every extra step lost us customers. We are going with a single page for checkout, no wizard.'), 'A single page for checkout, no wizard');
+  assert.equal(title("OK, let's go with a nightly export for the finance team."), 'A nightly export for the finance team');
+  assert.equal(title('From now on, every customer-facing change ships behind a feature flag.'), 'Every customer-facing change ships behind a feature flag');
+  assert.equal(title("We're standardising on one message queue for all services."), 'Standardise on one message queue for all services');
+  assert.equal(title('We are sticking with weekly releases for the app.'), 'Stick with weekly releases for the app');
+});
