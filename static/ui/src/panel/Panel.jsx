@@ -119,8 +119,9 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
                 Not relevant
               </Button>
             ) : null}
-            <Button kind="subtle" icon="external" onClick={() => openInNewTab(hubUrl(`/decision/${decision.id}`))}>
-              Open
+            {/* Flagged items already fill the row; the word would wrap onto a line of its own. */}
+            <Button kind="subtle" icon="external" aria-label={`Open ${decision.key}`} title={`Open ${decision.key}`} onClick={() => openInNewTab(hubUrl(`/decision/${decision.id}`))}>
+              {state === 'flagged' || state === 'conflict' ? null : 'Open'}
             </Button>
           </div>
         </div>

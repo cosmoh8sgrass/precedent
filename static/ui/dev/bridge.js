@@ -2,6 +2,8 @@
 // resolver calls with fixture data shaped like the real backend so screens can be designed
 // outside Jira. It is never part of the production bundle.
 
+import { setGlobalTheme } from '@atlaskit/tokens';
+
 const day = 86400000;
 const iso = (offsetDays) => new Date(Date.now() - offsetDays * day).toISOString();
 const ME = 'user-1';
@@ -210,7 +212,8 @@ const hashPath = () => window.location.hash.slice(1) || '/';
 window.addEventListener('hashchange', () => listeners.forEach((listener) => listener({ pathname: hashPath() })));
 
 export const view = {
-  theme: { enable: async () => {} },
+  // The bridge loads Atlassian's own tokens. `?theme=dark` shows the page as it looks in a dark Jira.
+  theme: { enable: () => setGlobalTheme({ colorMode: query.get('theme') || 'light' }).then(() => { document.body.style.background = 'var(--ds-surface)'; }) },
   getContext: async () => ({ extension: { type: moduleType } }),
   createHistory: async () => ({
     location: { pathname: hashPath() },

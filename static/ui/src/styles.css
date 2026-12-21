@@ -1955,7 +1955,7 @@ button {
 .p-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 
 .p-actions .btn,
@@ -1964,6 +1964,15 @@ button {
   height: 28px;
   padding: 0 10px;
   font-size: 13px;
+}
+
+/* Five choices have to fit one line at the width Jira gives the panel. */
+.p-actions .btn-primary {
+  padding: 0 8px;
+}
+
+.p-actions .btn-subtle {
+  padding: 0 7px;
 }
 
 .p-candidate {
