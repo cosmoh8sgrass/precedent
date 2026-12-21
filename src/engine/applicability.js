@@ -1,4 +1,4 @@
-import { getIssue } from '../jira.js';
+import { getIssue, needsConsent } from '../jira.js';
 import { workContext } from '../graph/twg.js';
 import { ACTIVE_STATUSES, findAnchors, insertFlagOnce, latestChecksForIssue, listDecisions, logEvent } from '../db/repo.js';
 import { findWatchTerms, rank } from '../util/text.js';
@@ -12,34 +12,50 @@ const MAX_SUGGESTIONS = 3;
 
 /**
  * Collects every graph node that can hand a decision down to this work item.
- * Prefers Teamwork Graph relationships; falls back to the links Jira REST returns when the
- * graph is unavailable (for example in event triggers, which have no user to query as).
+ *
+ * Teamwork Graph relationships and the ones on the work item's own Jira fields are combined.
+ * The graph reaches further (goals, more levels of hierarchy) but indexes a new work item a few
+ * minutes after it is created, and a relationship it has not caught up on must not hide an
+ * inherited decision. Event triggers have no user to query the graph as, so they use Jira alone.
  */
 async function collectSources(issue, cloudId, asUser) {
   const sources = [{ kind: 'issue', ref: issue.id, via: { kind: 'direct', label: issue.key } }];
   const graph = asUser && cloudId ? await workContext(cloudId, issue.id) : null;
 
-  const context = { source: graph ? 'teamwork-graph' : 'jira', ancestors: [], blockers: [], linked: [], goals: [] };
-
-  if (graph) {
-    context.ancestors = graph.ancestors;
-    context.blockers = graph.blockers;
-    context.linked = graph.linked;
-    context.goals = graph.goals;
-  } else {
-    if (issue.parent) {
-      context.ancestors.push({ id: issue.parent.id, key: issue.parent.key, summary: issue.parent.summary });
-      // One extra hop so an epic-level decision reaches subtasks even without the graph.
+  const fromJira = { ancestors: [], blockers: issue.links.filter((l) => l.relation === 'blocker'), linked: issue.links.filter((l) => l.relation === 'linked') };
+  if (issue.parent) {
+    fromJira.ancestors.push({ id: issue.parent.id, key: issue.parent.key, summary: issue.parent.summary });
+    // One extra hop so an epic-level decision reaches subtasks even without the graph.
+    if (!graph?.ancestors.length) {
       try {
         const parent = await getIssue(issue.parent.id, { asUser });
-        if (parent.parent) context.ancestors.push({ id: parent.parent.id, key: parent.parent.key, summary: parent.parent.summary });
+        if (parent.parent) fromJira.ancestors.push({ id: parent.parent.id, key: parent.parent.key, summary: parent.parent.summary });
       } catch (error) {
+        if (needsConsent(error)) throw error;
         console.warn('Could not read parent of', issue.parent.key, error.message);
       }
     }
-    context.blockers = issue.links.filter((l) => l.relation === 'blocker');
-    context.linked = issue.links.filter((l) => l.relation === 'linked');
   }
+
+  let added = 0;
+  const combine = (fromGraph, extra) => {
+    const out = [...fromGraph];
+    for (const item of extra) {
+      if (out.some((known) => String(known.id) === String(item.id))) continue;
+      out.push(item);
+      added += 1;
+    }
+    return out;
+  };
+
+  const context = {
+    ancestors: combine(graph?.ancestors || [], fromJira.ancestors),
+    blockers: combine(graph?.blockers || [], fromJira.blockers),
+    linked: combine(graph?.linked || [], fromJira.linked),
+    goals: graph?.goals || [],
+  };
+  // Says where the relationships shown to the person were read from, so the label stays true.
+  context.source = !graph ? 'jira' : added ? 'mixed' : 'teamwork-graph';
 
   for (const item of context.ancestors) {
     sources.push({ kind: 'issue', ref: item.id, via: { kind: 'parent', label: item.key, detail: item.summary } });

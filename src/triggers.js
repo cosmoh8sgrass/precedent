@@ -80,7 +80,7 @@ export async function onIssueEvent(event, context) {
     return;
   }
 
-  const fresh = await persistFlags(evaluation, null);
+  const fresh = await flagAndNotify(evaluation, settings);
   report('issue-event', {
     issue: evaluation.issue.key,
     type: event.eventType,
@@ -89,13 +89,18 @@ export async function onIssueEvent(event, context) {
     newFlags: fresh.map((item) => item.decision.key),
     captured,
   });
-  if (!fresh.length || !settings.autoComment) return;
+}
 
+/** Records the new flags on a checked work item and tells the people working on it, once. */
+export async function flagAndNotify(evaluation, settings) {
+  const fresh = await persistFlags(evaluation, null);
+  if (!fresh.length || !settings.autoComment) return fresh;
   try {
     await addComment(evaluation.issue.id, flagComment(fresh, await getSite()));
   } catch (error) {
     console.warn('Could not comment on', evaluation.issue.key, error?.message || error);
   }
+  return fresh;
 }
 
 async function captureCandidate({ text: body, sourceType, sourceRef, issue, author }) {

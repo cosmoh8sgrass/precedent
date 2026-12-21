@@ -131,7 +131,7 @@ function ContextLine({ context }) {
       <Icon name="graph" size={14} />
       <span>
         {parts.length ? `Followed ${parts.join(' · ')}` : 'No parents, blockers or goals to inherit from'}
-        <em> · {context.source === 'teamwork-graph' ? 'Teamwork Graph' : 'Jira links'}</em>
+        <em> · {{ 'teamwork-graph': 'Teamwork Graph', mixed: 'Teamwork Graph and Jira links' }[context.source] || 'Jira links'}</em>
       </span>
     </p>
   );

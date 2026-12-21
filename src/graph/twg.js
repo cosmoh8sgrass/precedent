@@ -66,6 +66,8 @@ async function run(queryText, variables) {
       console.warn('Teamwork Graph returned errors', JSON.stringify(body.errors).slice(0, 500));
       return null;
     }
+    // Some relationship kinds can fail on their own; the rest of the answer is still used.
+    if (body?.errors?.length) console.warn('Teamwork Graph answered in part', body.errors.map((e) => e?.extensions?.classification || 'error').join(', '));
     return body?.data || null;
   } catch (error) {
     console.warn('Teamwork Graph request failed', error?.message || error);

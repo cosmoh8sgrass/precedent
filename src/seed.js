@@ -3,9 +3,11 @@ import { kvs } from '@forge/kvs';
 import * as repo from './db/repo.js';
 import { createDecision, supersedeDecision, InputError } from './decisions.js';
 import { removeDecisions } from './graph/connector.js';
+import { evaluateIssue } from './engine/applicability.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
 import { addComment, createIssue, doc, getProject, linkIssues, needsConsent, paragraph, text } from './jira.js';
-import { getSite, issueUrl } from './site.js';
+import { getSettings, getSite, issueUrl } from './site.js';
+import { flagAndNotify } from './triggers.js';
 
 // Where the sample scenario was created, so its guide stays on the Setup page and its inbox
 // entries can be removed with it.
@@ -246,9 +248,15 @@ export async function loadSampleData({ projectKey, actor }) {
     )
   );
 
-  // Created after the decisions on purpose: the issue-created trigger then flags the colliding
-  // stories exactly as it would for real work.
   const issues = await createStories(project, epic);
+  const names = ['savedCards', 'sessionStore', 'analytics', 'stepper', 'confirmation'];
+
+  // Jira does not send an app the events its own requests cause, so the check the trigger runs
+  // on work that people create is run here for the sample stories.
+  const settings = await getSettings();
+  if (settings.autoFlag) {
+    await Promise.all(names.map(async (name) => flagAndNotify(await evaluateIssue({ issueIdOrKey: issues[name].id, asUser: false }), settings)));
+  }
 
   // The inbox entry is written directly as well as by the comment trigger; the unique source
   // reference makes the second write a no-op, and the inbox is ready without waiting.
@@ -268,7 +276,6 @@ export async function loadSampleData({ projectKey, actor }) {
     });
   }
 
-  const names = ['savedCards', 'sessionStore', 'analytics', 'stepper', 'confirmation'];
   const keys = { epic: epic?.key || null };
   for (const name of names) keys[name] = issues[name].key;
   const scenario = {

@@ -18,7 +18,9 @@ async function readJson(response, what) {
     error.status = response.status;
     throw error;
   }
-  return response.status === 204 ? null : response.json();
+  // Some writes (creating a link, for one) answer 201 with nothing in the body.
+  const body = await response.text();
+  return body ? JSON.parse(body) : null;
 }
 
 function simplifyIssue(raw) {
