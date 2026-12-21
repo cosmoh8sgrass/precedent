@@ -12,19 +12,19 @@ function SampleData({ go, setInboxCount }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    call('projects.list').then(
-      ({ projects: list }) => {
+    // The scenario's own space is preselected when there is one, so re-creating it lands in the same place.
+    Promise.all([call('projects.list'), call('sample.status').catch(() => ({}))]).then(
+      ([{ projects: list }, { scenario }]) => {
         setProjects(list);
-        const software = list.find((p) => p.type === 'software') || list[0];
-        if (software) setProjectKey(software.key);
+        const preferred = list.find((p) => p.key === scenario?.project?.key) || list.find((p) => p.type === 'software') || list[0];
+        if (preferred) setProjectKey(preferred.key);
+        if (scenario) setResult((current) => current || scenario);
       },
       (failure) => {
         setProjects([]);
         setError(failure.message);
       }
     );
-    // Shows the guide again after a reload, for as long as the sample scenario exists.
-    call('sample.status').then(({ scenario }) => setResult((current) => current || scenario), () => {});
   }, []);
 
   async function run(action) {

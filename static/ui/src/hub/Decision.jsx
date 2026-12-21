@@ -81,9 +81,11 @@ function Reach({ reach, checks }) {
           <Icon name="graph" />
           Work this decision governs
         </h3>
-        <span className={`source source-${reach.source}`} title="Where the relationships below were read from">
-          {reach.source === 'teamwork-graph' ? 'From the Teamwork Graph' : 'From Jira links'}
-        </span>
+        {reach.source ? (
+          <span className={`source source-${reach.source === 'jira' ? 'jira' : 'teamwork-graph'}`} title="Where the work below was read from">
+            {{ 'teamwork-graph': 'From the Teamwork Graph', mixed: 'From the Teamwork Graph and Jira' }[reach.source] || 'From Jira'}
+          </span>
+        ) : null}
       </div>
       {everyone ? <p className="muted">Applies to everyone, so it is shown on every work item. Watch terms decide where it raises a flag.</p> : null}
       {groups.map((group) => (
@@ -159,7 +161,10 @@ export default function Decision({ id, go, canAsk }) {
     }
   }
 
-  const openChecks = checks.filter((c) => c.verdict === 'flagged' || c.verdict === 'conflicts');
+  // Checks arrive newest first, so the first one seen for a work item is where it stands now.
+  const standing = new Map();
+  for (const check of checks) if (!standing.has(String(check.issueId))) standing.set(String(check.issueId), check);
+  const openChecks = [...standing.values()].filter((c) => c.verdict === 'flagged' || c.verdict === 'conflicts');
 
   return (
     <article className="detail">

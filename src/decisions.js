@@ -247,50 +247,42 @@ async function lineageOf(decision) {
 /** Work the decision reaches through the graph, grouped by the anchor that carries it there. */
 async function reachOf(decision, cloudId) {
   const groups = [];
-  let source = 'teamwork-graph';
+  // Records where the listed work was actually read from, so the page never credits the graph
+  // for something Jira search answered (or for a decision that needed no lookup at all).
+  const used = new Set();
+  const fromJira = async (jql, relation) => {
+    try {
+      const items = (await searchIssues(jql, { max: 25 })).map((i) => ({ ...i, relation }));
+      if (items.length) used.add('jira');
+      return items;
+    } catch (error) {
+      if (needsConsent(error)) throw error;
+      return [];
+    }
+  };
   for (const anchor of decision.anchors.slice(0, 6)) {
     if (anchor.kind === 'issue') {
-      let items = null;
-      const fromGraph = cloudId ? await governedWork(cloudId, anchor.ref) : null;
-      if (fromGraph) {
-        items = [
-          ...fromGraph.children.map((i) => ({ ...i, relation: 'child' })),
-          ...fromGraph.blocked.map((i) => ({ ...i, relation: 'blocked by it' })),
-        ];
-      } else {
-        source = 'jira';
-        try {
-          items = (await searchIssues(`parent = ${anchor.ref} ORDER BY updated DESC`, { max: 25 })).map((i) => ({ ...i, relation: 'child' }));
-        } catch (error) {
-          if (needsConsent(error)) throw error;
-          items = [];
-        }
-      }
+      const graph = cloudId ? await governedWork(cloudId, anchor.ref) : null;
+      let items = graph
+        ? [...graph.children.map((i) => ({ ...i, relation: 'child' })), ...graph.blocked.map((i) => ({ ...i, relation: 'blocked by it' }))]
+        : [];
+      // The graph indexes new work a few minutes late; an empty answer is checked against Jira.
+      if (items.length) used.add('teamwork-graph');
+      else items = await fromJira(`parent = ${anchor.ref} ORDER BY updated DESC`, 'child');
       groups.push({ anchor, items });
     } else if (anchor.kind === 'project') {
-      let items = cloudId ? await spaceWork(cloudId, anchor.ref) : null;
-      if (!items) {
-        source = 'jira';
-        try {
-          items = await searchIssues(`project = ${anchor.ref} ORDER BY updated DESC`, { max: 25 });
-        } catch (error) {
-          if (needsConsent(error)) throw error;
-          items = [];
-        }
-      }
-      groups.push({ anchor, items: items.map((i) => ({ ...i, relation: 'in this space' })) });
+      let items = ((cloudId && (await spaceWork(cloudId, anchor.ref))) || []).map((i) => ({ ...i, relation: 'in this space' }));
+      if (items.length) used.add('teamwork-graph');
+      else items = await fromJira(`project = ${anchor.ref} ORDER BY updated DESC`, 'in this space');
+      groups.push({ anchor, items });
     } else if (anchor.kind === 'label' || anchor.kind === 'component') {
-      try {
-        const jql = `${anchor.kind === 'label' ? 'labels' : 'component'} = "${anchor.ref.replace(/"/g, '')}" ORDER BY updated DESC`;
-        groups.push({ anchor, items: (await searchIssues(jql, { max: 25 })).map((i) => ({ ...i, relation: `has this ${anchor.kind}` })) });
-      } catch (error) {
-        if (needsConsent(error)) throw error;
-        groups.push({ anchor, items: [] });
-      }
+      const jql = `${anchor.kind === 'label' ? 'labels' : 'component'} = "${anchor.ref.replace(/"/g, '')}" ORDER BY updated DESC`;
+      groups.push({ anchor, items: await fromJira(jql, `has this ${anchor.kind}`) });
     } else {
       groups.push({ anchor, items: [] });
     }
   }
+  const source = used.size > 1 ? 'mixed' : used.has('teamwork-graph') ? 'teamwork-graph' : used.has('jira') ? 'jira' : null;
   return { source, groups };
 }
 
@@ -305,7 +297,7 @@ export async function decisionDetail(id, { cloudId, withReach = true } = {}) {
       ? reachOf(decision, cloudId).catch((error) => {
           if (needsConsent(error)) throw error;
           console.warn('Could not compute reach', error?.message || error);
-          return { source: 'jira', groups: [] };
+          return { source: null, groups: [] };
         })
       : null,
   ]);
