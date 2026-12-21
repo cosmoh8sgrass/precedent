@@ -1,3 +1,4 @@
+import { flagOpenWorkAfterSave } from './backlog.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
@@ -6,7 +7,7 @@ import { findDecisions } from './engine/search.js';
 import { canBrowse, getComments, getIssue, whoAmI } from './jira.js';
 import { InputError, createDecision, decisionDetail, recordCheck, resolveScope, supersedeDecision } from './decisions.js';
 import { truncate } from './util/text.js';
-import { decisionUrl, getSite, issueUrl, rememberSite } from './site.js';
+import { decisionUrl, getSettings, getSite, issueUrl, rememberSite } from './site.js';
 
 /**
  * These functions back the Rovo agent's actions and the MCP tools. They return compact JSON
@@ -218,6 +219,22 @@ export async function checkProposal(payload, context) {
   });
 }
 
+/**
+ * Work already in the backlog that a new decision runs into, for the agent to offer to check.
+ * Only looked for when Jira can be read as the person asking: the list names work items, and the
+ * app itself sees more of them than any one person may.
+ */
+async function openWorkFor(decision, actor, access) {
+  if (!access.asUser || !(await getSettings()).autoFlag) return [];
+  const { found } = await flagOpenWorkAfterSave(decision, actor);
+  return found.slice(0, 10).map((issue) => ({ workItem: issue.key, summary: issue.summary, status: issue.status, watchTermsFound: issue.terms }));
+}
+
+const openWorkGuidance = (openWork, key) =>
+  openWork.length
+    ? ` Open work already mentions its watch terms, listed in openWorkToCheck and flagged for review. Name those work items, then offer to check them against ${key} one by one (get-applicable-decisions, then log-precedent-check).`
+    : '';
+
 export async function recordDecision(payload, context) {
   return guarded('record decision', payload, context, async ({ actor, site }) => {
     const sourceKey = issueFrom({ issueKey: payload.sourceWorkItemKey, context: payload.context });
@@ -251,11 +268,13 @@ export async function recordDecision(payload, context) {
       },
       actor
     );
+    const openWork = await openWorkFor(decision, actor, access);
     return {
       ok: true,
       recorded: brief(decision, site),
       scopeNotUnderstood: unresolved,
-      guidance: `Tell the user the decision was recorded as ${decision.key} and give the link.${unresolved.length ? ' Mention the scope entries that could not be matched.' : ''}`,
+      openWorkToCheck: openWork,
+      guidance: `Tell the user the decision was recorded as ${decision.key} and give the link.${unresolved.length ? ' Mention the scope entries that could not be matched.' : ''}${openWorkGuidance(openWork, decision.key)}`,
     };
   });
 }
@@ -277,7 +296,14 @@ export async function supersede(payload, context) {
       },
       actor
     );
-    return { ok: true, replaced: repo.decisionKey(id), recorded: brief(successor, site), guidance: `Confirm that ${repo.decisionKey(id)} is now history and ${successor.key} is in force.` };
+    const openWork = await openWorkFor(successor, actor, await accessFor(actor));
+    return {
+      ok: true,
+      replaced: repo.decisionKey(id),
+      recorded: brief(successor, site),
+      openWorkToCheck: openWork,
+      guidance: `Confirm that ${repo.decisionKey(id)} is now history and ${successor.key} is in force.${openWorkGuidance(openWork, successor.key)}`,
+    };
   });
 }
 

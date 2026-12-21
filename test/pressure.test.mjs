@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { againstDecisionsInForce, pressureByDecision, standingChecks } from '../src/engine/pressure.js';
+import { againstDecisionsInForce, pressureByDecision, standingChecks, statusFrom } from '../src/engine/pressure.js';
 
 const decisions = [
   { id: 1, status: 'accepted' },
@@ -35,4 +35,21 @@ test('checks against superseded and retired decisions put nothing under pressure
 
 test('a check whose decision was deleted puts nothing under pressure', () => {
   assert.deepEqual(againstDecisionsInForce([{ decisionId: 9, issueId: '10', verdict: 'flagged' }], decisions), []);
+});
+
+test('a work item takes the status of its worst standing check', () => {
+  const inForce = [
+    { id: 1, key: 'PRC-1', status: 'accepted' },
+    { id: 2, key: 'PRC-2', status: 'accepted' },
+    { id: 3, key: 'PRC-3', status: 'proposed' },
+    { id: 4, key: 'PRC-4', status: 'superseded' },
+  ];
+  const on = (...pairs) => statusFrom(pairs.map(([decisionId, verdict]) => ({ decisionId, issueId: '10', verdict })), inForce);
+  assert.deepEqual(on([1, 'complies'], [2, 'conflicts']), { status: 'conflict', decisions: ['PRC-1', 'PRC-2'] });
+  assert.deepEqual(on([1, 'acknowledged'], [2, 'flagged']), { status: 'review', decisions: ['PRC-1', 'PRC-2'] });
+  assert.deepEqual(on([1, 'complies']), { status: 'clear', decisions: ['PRC-1'] });
+  assert.deepEqual(on([1, 'dismissed']), { status: 'none', decisions: [] });
+  // Neither a decision that was replaced nor one nobody has agreed to yet may hold work back.
+  assert.deepEqual(on([4, 'conflicts']), { status: 'none', decisions: [] });
+  assert.deepEqual(on([3, 'conflicts']), { status: 'review', decisions: ['PRC-3'] });
 });

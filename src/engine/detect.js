@@ -39,7 +39,8 @@ export function suggestTitle(excerpt) {
   const cleaned = String(excerpt || '')
     .replace(new RegExp(LABEL, 'i'), '')
     .replace(/^\s*(so|ok|okay|after discussion|update|fyi)[,:]?\s+/i, '')
-    .replace(/^\s*(we|i|team|the team)(?:['’]ve| have| has)?\s+(decided|agreed|concluded)\s+(to|that|on)?\s*/i, '')
+    // With or without what led up to it: "After the spike we decided to ...".
+    .replace(/^(?:[^.;:]{0,60}?[\s,])?(we|i|team|the team)(?:['’]ve| have| has)?\s+(decided|agreed|concluded)\s+(to|that|on)?\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
   // The reason belongs in the record's "why", so the title ends where the reason starts.

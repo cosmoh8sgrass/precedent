@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { askAgent, call, notify } from '../api.js';
-import { AnchorChip, Banner, Button, Icon, Spinner, Term } from '../ui.jsx';
+import { AnchorChip, Banner, Button, Icon, IssueLink, Spinner, Term } from '../ui.jsx';
 
 const EVERYONE = { kind: 'global', ref: '*', label: 'Everyone' };
 const BLANK = { title: '', statement: '', rationale: '', alternatives: [], consequences: '', watchTerms: [], anchors: [EVERYONE], status: 'accepted', reviewBy: '', decidedAt: '' };
@@ -136,6 +136,74 @@ function ScopePicker({ anchors, onChange, draft, setDraft }) {
   );
 }
 
+const PREVIEW_ROWS = 5;
+
+/** What the decision would run into in the backlog, looked up while its watch terms are being chosen. */
+function OpenWork({ watchTerms, anchors, onSave }) {
+  const [state, setState] = useState({ issues: null, failed: false });
+  const signature = JSON.stringify([watchTerms, anchors.filter((a) => a.kind === 'issue').map((a) => a.ref)]);
+
+  useEffect(() => {
+    if (!watchTerms.length) return undefined;
+    let alive = true;
+    setState({ issues: null, failed: false });
+    const timer = setTimeout(() => {
+      call('openWork.preview', { watchTerms, anchors }).then(
+        ({ issues }) => alive && setState({ issues, failed: false }),
+        () => alive && setState({ issues: null, failed: true })
+      );
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+    // The signature stands for both inputs; the arrays themselves are new on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+
+  if (!watchTerms.length || state.failed) return null;
+  if (!state.issues) {
+    return (
+      <div className="open-work" role="status">
+        <span className="spinner spinner-sm" /> <span className="muted">Looking for these words in open work</span>
+      </div>
+    );
+  }
+  const { issues } = state;
+  if (!issues.length) {
+    return (
+      <div className="open-work" role="status">
+        <strong>No open work mentions these</strong>
+        <span className="field-hint">New work that does is flagged as soon as it is created.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="open-work open-work-hits" role="status">
+      <strong>
+        {issues.length} open work item{issues.length > 1 ? 's' : ''} already mention{issues.length > 1 ? '' : 's'} these
+      </strong>
+      <ul>
+        {issues.slice(0, PREVIEW_ROWS).map((issue) => (
+          <li key={issue.id}>
+            <IssueLink issueKey={issue.key} />
+            <span className="open-work-summary">{issue.summary}</span>
+            <span className="open-work-terms">
+              {issue.terms.slice(0, 2).map((term) => (
+                <Term key={term} hit>
+                  {term}
+                </Term>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {issues.length > PREVIEW_ROWS ? <span className="field-hint">and {issues.length - PREVIEW_ROWS} more</span> : null}
+      {onSave ? <span className="field-hint">Saving flags them for review. No comments are posted on them.</span> : null}
+    </div>
+  );
+}
+
 function Field({ label, hint, required, children }) {
   return (
     <div className="field">
@@ -151,7 +219,7 @@ function Field({ label, hint, required, children }) {
   );
 }
 
-export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, setInboxCount }) {
+export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, boot, setInboxCount }) {
   const [form, setForm] = useState(BLANK);
   const [origin, setOrigin] = useState(null);
   const [candidate, setCandidate] = useState(null);
@@ -184,7 +252,8 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
         setCandidate(found);
         setForm({
           ...BLANK,
-          decidedAt: today(),
+          // The day it was said, which can be long before the day someone records it.
+          decidedAt: dateOnly(found.createdAt),
           title: found.suggestedTitle,
           statement: found.excerpt,
           anchors: found.issueId ? [{ kind: 'issue', ref: found.issueId, label: found.issueKey }] : [EVERYONE],
@@ -241,18 +310,14 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
     if (form.decidedAt && dateChanged('decidedAt')) decision.decidedAt = fromDateInput(form.decidedAt);
     if (mode !== 'supersede') decision.status = form.status;
     try {
-      let saved;
-      if (mode === 'supersede') {
-        saved = await call('decisions.supersede', { id, decision });
-        notify(`${saved.key} now replaces ${origin.key}`);
-      } else if (candidate) {
-        saved = (await call('inbox.resolve', { id: candidate.id, action: 'record', decision })).decision;
-        setInboxCount((count) => Math.max(0, count - 1));
-        notify(`${saved.key} recorded`);
-      } else {
-        saved = await call('decisions.save', { id: mode === 'edit' ? id : undefined, decision });
-        notify(mode === 'edit' ? `${saved.key} updated` : `${saved.key} recorded`);
-      }
+      let result;
+      if (mode === 'supersede') result = await call('decisions.supersede', { id, decision });
+      else if (candidate) result = await call('inbox.resolve', { id: candidate.id, action: 'record', decision });
+      else result = await call('decisions.save', { id: mode === 'edit' ? id : undefined, decision });
+      const { decision: saved, flagged } = result;
+      if (candidate) setInboxCount((count) => Math.max(0, count - 1));
+      const title = mode === 'supersede' ? `${saved.key} now replaces ${origin.key}` : `${saved.key} ${mode === 'edit' ? 'updated' : 'recorded'}`;
+      notify(title, 'success', flagged ? `${flagged} open work item${flagged > 1 ? 's' : ''} flagged for review.` : undefined);
       go(`/decision/${saved.id}`);
     } catch (failure) {
       setError(failure.message);
@@ -344,6 +409,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
             <span className="field-hint">Words that mean someone may be about to go against this. Work that mentions one is flagged the moment it is created.</span>
             <TermInput terms={form.watchTerms} onChange={(watchTerms) => set({ watchTerms })} />
             {form.watchTerms.length === 0 ? <span className="field-hint">Without watch terms, this decision is shown on work but never raises a flag.</span> : null}
+            <OpenWork watchTerms={form.watchTerms} anchors={form.anchors} onSave={boot.settings.autoFlag && form.status !== 'retired'} />
           </div>
 
           {mode !== 'supersede' ? (
@@ -364,12 +430,6 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
               <input type="date" value={form.reviewBy} onChange={(event) => set({ reviewBy: event.target.value })} />
             </Field>
           </div>
-          {form.watchTerms.length ? (
-            <p className="hint">
-              Preview: work mentioning {form.watchTerms.slice(0, 3).map((term, index) => (<React.Fragment key={term}>{index ? ', ' : ''}<Term>{term}</Term></React.Fragment>))}
-              {form.watchTerms.length > 3 ? ' and more' : ''} will be flagged.
-            </p>
-          ) : null}
         </aside>
       </div>
 

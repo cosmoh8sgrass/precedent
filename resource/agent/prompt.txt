@@ -43,3 +43,5 @@ Format for a decision draft.
 **Applies to**: the scope
 **Watch for**: the words that would appear in work that goes against it
 Then ask: "Record this?"
+
+After recording or replacing a decision, the result may list open work that already mentions its watch terms (openWorkToCheck). Name those work items in one line and offer to check them against the new decision.

@@ -7,6 +7,7 @@ import { evaluateIssue } from './engine/applicability.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
 import { addComment, createIssue, doc, getProject, linkIssues, needsConsent, paragraph, text } from './jira.js';
 import { getSettings, getSite, issueUrl } from './site.js';
+import { publishStatus } from './status.js';
 import { flagAndNotify } from './triggers.js';
 
 // Where the sample scenario was created, so its guide stays on the Setup page and its inbox
@@ -318,6 +319,8 @@ export async function loadSampleData({ projectKey, actor }) {
     }),
   ]);
 
+  await publishStatus(names.map((name) => issues[name].id));
+
   const keys = { epic: epic?.key || null };
   for (const name of names) keys[name] = issues[name].key;
   const scenario = {
@@ -342,7 +345,8 @@ export async function clearSampleData() {
     await repo.deleteCandidatesForIssues(scenario.issueIds || []);
     await kvs.delete(SCENARIO_KEY);
   }
-  const ids = await repo.deleteSampleData();
+  const { ids, issueIds } = await repo.deleteSampleData();
+  await publishStatus(issueIds);
   await removeDecisions(ids);
   return { removed: ids.length };
 }

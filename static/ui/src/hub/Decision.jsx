@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { askAgent, call, notify } from '../api.js';
-import { AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Spinner, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, usePeople, useResolver } from '../ui.jsx';
+import { AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Spinner, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, useAskAndWatch, usePeople, useResolver } from '../ui.jsx';
 
 const SOURCE_LABEL = {
   manual: 'Recorded by hand',
@@ -27,12 +27,22 @@ function describeEvent(event, nameOf) {
       return `${who} superseded this with ${d.by}`;
     case 'flagged':
       return `Flagged on ${d.issueKey} for mentioning ${(d.terms || []).map((t) => `“${t}”`).join(', ')}`;
+    case 'swept':
+      return `Open work was checked and ${d.flagged} item${d.flagged === 1 ? '' : 's'} flagged`;
     case 'checked':
       return `${who} marked ${d.issueKey} as ${d.verdict}`;
     default:
       return event.type;
   }
 }
+
+// Enough to clear a normal backlog in one go, few enough that each work item is read properly.
+const AGENT_BATCH = 5;
+
+const checkPrompt = (decision, checks) =>
+  checks.length > 1
+    ? `Check these work items against ${decision.key} only, one by one, and log a verdict for each: ${checks.slice(0, AGENT_BATCH).map((c) => c.issueKey).join(', ')}.`
+    : `Check ${checks[0].issueKey} against ${decision.key} only, and log your verdict.`;
 
 function Lineage({ lineage, current, go }) {
   if (!lineage.earlier.length && !lineage.later.length) return null;
@@ -119,6 +129,7 @@ function Reach({ reach, checks }) {
 
 export default function Decision({ id, go, canAsk }) {
   const { data, error, loading, reload } = useResolver('decisions.get', { id }, [id]);
+  const onAsk = useAskAndWatch(reload);
   const [busy, setBusy] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const nameOf = usePeople(data ? [...data.decision.deciders, data.decision.createdBy, ...data.events.map((e) => e.actor), ...data.checks.map((c) => c.actor)] : []);
@@ -149,6 +160,23 @@ export default function Decision({ id, go, canAsk }) {
     }
   }
 
+  async function checkOpenWork() {
+    setBusy('open-work');
+    try {
+      const { found, flagged } = await call('openWork.check', { id });
+      notify(
+        flagged ? `${flagged} open work item${flagged > 1 ? 's' : ''} flagged for review` : found ? 'Nothing new in open work' : 'No open work mentions the watch terms',
+        'success',
+        !flagged && found ? `${found} open work item${found > 1 ? 's mention' : ' mentions'} a watch term, and ${found > 1 ? 'all are' : 'it is'} already listed.` : undefined
+      );
+      await reload({ quiet: true });
+    } catch (failure) {
+      notify('Could not check open work', 'error', failure.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function remove() {
     setBusy('delete');
     try {
@@ -165,6 +193,7 @@ export default function Decision({ id, go, canAsk }) {
   const standing = new Map();
   for (const check of checks) if (!standing.has(String(check.issueId))) standing.set(String(check.issueId), check);
   const openChecks = [...standing.values()].filter((c) => c.verdict === 'flagged' || c.verdict === 'conflicts');
+  const unjudged = openChecks.filter((c) => c.verdict === 'flagged');
 
   return (
     <article className="detail">
@@ -218,7 +247,18 @@ export default function Decision({ id, go, canAsk }) {
         </Banner>
       ) : null}
       {openChecks.length ? (
-        <Banner tone="danger" icon="conflict" title={`${openChecks.length} work item${openChecks.length > 1 ? 's' : ''} may go against this decision`}>
+        <Banner
+          tone={openChecks.some((c) => c.verdict === 'conflicts') ? 'danger' : 'warning'}
+          icon="conflict"
+          title={`${openChecks.length} work item${openChecks.length > 1 ? 's' : ''} may go against this decision`}
+          action={
+            canAsk && unjudged.length ? (
+              <Button icon="sparkle" onClick={() => onAsk(checkPrompt(decision, unjudged))}>
+                {unjudged.length > 1 ? `Have the agent check ${Math.min(unjudged.length, AGENT_BATCH)}` : 'Have the agent check it'}
+              </Button>
+            ) : null
+          }
+        >
           {openChecks.slice(0, 4).map((check, index) => (
             <span key={check.id}>
               {index ? ', ' : ''}
@@ -271,6 +311,11 @@ export default function Decision({ id, go, canAsk }) {
                 <Icon name="check" />
                 Checks against this decision
               </h3>
+              {decision.watchTerms.length && ['accepted', 'proposed'].includes(decision.status) ? (
+                <Button icon="search" busy={busy === 'open-work'} onClick={checkOpenWork}>
+                  Check open work
+                </Button>
+              ) : null}
             </div>
             {checks.length ? (
               <ul className="checks">

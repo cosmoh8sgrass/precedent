@@ -1,8 +1,77 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { askAgent, call, notify } from '../api.js';
 import { Banner, Button, Empty, Icon, IssueLink, Spinner, ago, usePeople, useResolver } from '../ui.jsx';
 
 const SOURCE = { jira_comment: 'a comment on', jira_issue: 'the description of' };
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Reads the discussions that were there before the app was. Without it the inbox starts out empty. */
+function LookBack({ onFound }) {
+  const [projects, setProjects] = useState(null);
+  const [projectId, setProjectId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    Promise.all([call('projects.list'), call('sample.status').catch(() => ({}))]).then(
+      ([{ projects: list }, { scenario }]) => {
+        setProjects(list);
+        const preferred = list.find((p) => p.key === scenario?.project?.key) || list.find((p) => p.type === 'software') || list[0];
+        if (preferred) setProjectId(preferred.id);
+      },
+      () => setProjects([])
+    );
+  }, []);
+
+  async function run() {
+    setBusy(true);
+    setError('');
+    setResult(null);
+    try {
+      const found = await call('inbox.lookBack', { projectId });
+      setResult(found);
+      if (found.added) await onFound();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (projects && !projects.length) return null;
+
+  return (
+    <div className="card look-back">
+      <div className="look-back-text">
+        <strong>Find decisions already made</strong>
+        <small className="muted">Reads the descriptions and comments of existing work in a space, and queues what reads like a decision.</small>
+      </div>
+      <div className="inline-form">
+        <select value={projectId} disabled={!projects || busy} onChange={(event) => setProjectId(event.target.value)} aria-label="Space to look through">
+          {(projects || []).map((project) => (
+            <option key={project.id} value={project.id}>
+              {project.name} ({project.key})
+            </option>
+          ))}
+        </select>
+        <Button icon="search" busy={busy} disabled={!projectId} onClick={run}>
+          Look through past work
+        </Button>
+      </div>
+      {error ? <p className="field-error">{error}</p> : null}
+      {result ? (
+        <p className="look-back-result" role="status">
+          {result.found
+            ? `Read ${plural(result.read, 'work item')} in ${result.project.name} that talk${result.read === 1 ? 's' : ''} about decisions and found ${plural(result.found, 'decision')}, ${result.added ? `${result.added} of them new` : 'none of them new'}.`
+            : `Read ${plural(result.read, 'work item')} in ${result.project.name} and found no decisions in the discussions.`}
+          {result.more ? ' Older work was not read.' : ''}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export default function Inbox({ go, canAsk, setInboxCount }) {
   const { data, error, loading, reload } = useResolver('inbox.list');
@@ -11,6 +80,11 @@ export default function Inbox({ go, canAsk, setInboxCount }) {
 
   if (loading) return <Spinner label="Loading the inbox" />;
   if (error) return <Banner tone="danger" icon="warning" title="Could not load the inbox" action={<Button onClick={() => reload()}>Retry</Button>}>{error}</Banner>;
+
+  async function foundMore() {
+    await reload({ quiet: true });
+    call('inbox.list').then(({ candidates }) => setInboxCount(candidates.length), () => {});
+  }
 
   async function dismiss(candidate) {
     setBusy(candidate.id);
@@ -31,6 +105,8 @@ export default function Inbox({ go, canAsk, setInboxCount }) {
         <h2>Decisions hiding in conversations</h2>
         <p>Teams decide things in comment threads and then lose them. Precedent reads new comments and work items for decision language and queues what it finds here. Nothing is recorded until a person confirms it.</p>
       </div>
+
+      <LookBack onFound={foundMore} />
 
       {data.candidates.length ? (
         <ul className="cards">

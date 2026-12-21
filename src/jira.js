@@ -74,13 +74,7 @@ export async function getComments(idOrKey, { asUser = false, max = 50 } = {}) {
     { headers: { Accept: 'application/json' } }
   );
   const data = await readJson(response, `Reading comments of ${idOrKey}`);
-  return (data.comments || []).map((c) => ({
-    id: String(c.id),
-    author: c.author?.accountId || null,
-    authorName: c.author?.displayName || 'Unknown',
-    created: c.created,
-    text: adfToText(c.body),
-  }));
+  return (data.comments || []).map(toComment);
 }
 
 export async function addComment(idOrKey, adfBody, { asUser = false } = {}) {
@@ -92,6 +86,15 @@ export async function addComment(idOrKey, adfBody, { asUser = false } = {}) {
     body: JSON.stringify({ body: adfBody, properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
   });
   return readJson(response, `Commenting on ${idOrKey}`);
+}
+
+export async function setIssueProperty(idOrKey, key, value) {
+  const response = await api.asApp().requestJira(route`/rest/api/3/issue/${idOrKey}/properties/${key}`, {
+    method: 'PUT',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(value),
+  });
+  await readJson(response, `Setting ${key} on ${idOrKey}`);
 }
 
 export async function createIssue(fields, { asUser = true } = {}) {
@@ -134,7 +137,46 @@ export async function searchIssues(jql, { asUser = true, max = 25, fields = 'sum
     statusCategory: issue.fields?.status?.statusCategory?.key || '',
     type: issue.fields?.issuetype?.name || '',
     projectKey: issue.fields?.project?.key || '',
+    description: adfToText(issue.fields?.description),
   }));
+}
+
+const toComment = (c) => ({
+  id: String(c.id),
+  author: c.author?.accountId || null,
+  authorName: c.author?.displayName || 'Unknown',
+  byApp: c.author?.accountType === 'app',
+  created: c.created,
+  text: adfToText(c.body),
+});
+
+/**
+ * Work items with their comments, for reading what was said on them. Jira returns only the first
+ * comments of a long thread with a search, so those threads are read in full afterwards.
+ */
+export async function searchDiscussions(jql, { asUser = true, max = 50 } = {}) {
+  const response = await client(asUser).requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jql, maxResults: max, fields: ['summary', 'description', 'comment', 'reporter', 'created'] }),
+  });
+  const data = await readJson(response, 'Searching discussions');
+  const issues = await Promise.all(
+    (data.issues || []).map(async ({ id, key, fields }) => {
+      const returned = fields.comment?.comments || [];
+      const partial = (fields.comment?.total || 0) > returned.length;
+      return {
+        id: String(id),
+        key,
+        summary: fields.summary || '',
+        description: adfToText(fields.description),
+        reporter: fields.reporter?.accountId || null,
+        created: fields.created || null,
+        comments: partial ? await getComments(id, { asUser, max: 100 }) : returned.map(toComment),
+      };
+    })
+  );
+  return { issues, more: data.isLast === false };
 }
 
 const BULK_FETCH_MAX = 100;

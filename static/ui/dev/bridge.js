@@ -43,6 +43,11 @@ const query = new URLSearchParams(window.location.search);
 const moduleType = query.get('module') === 'panel' ? 'jira:issueContext' : 'jira:globalPage';
 const panelIssue = query.get('issue') || 'TD-43';
 
+const openWork = (terms) =>
+  Object.values(issues)
+    .map((issue) => ({ ...issue, status: 'To Do', statusCategory: 'new', terms: terms.filter((t) => issue.summary.toLowerCase().includes(t)) }))
+    .filter((issue) => issue.terms.length);
+
 const counts = () => ({
   decisions: decisions.reduce((acc, d) => ({ ...acc, [d.status]: (acc[d.status] || 0) + 1 }), {}),
   inbox: candidates.filter((c) => c.status === 'new').length,
@@ -117,24 +122,26 @@ const handlers = {
       reach: { source: 'teamwork-graph', groups },
     };
   },
+  'openWork.preview': ({ watchTerms }) => ({ issues: openWork(watchTerms) }),
+  'openWork.check': ({ id }) => ({ found: openWork(decisions.find((d) => d.id === Number(id)).watchTerms).length, flagged: 0 }),
   'decisions.save': ({ id, decision }) => {
     if (!decision.title?.trim()) throw new Error('A decision needs a title.');
     if (id) {
       const existing = decisions.find((d) => d.id === Number(id));
       Object.assign(existing, decision, { updatedAt: iso(0) });
-      return existing;
+      return { decision: existing, flagged: 0 };
     }
     const created = { ...decisions[0], ...decision, id: nextId, key: `PRC-${nextId}`, status: decision.status || 'accepted', decidedAt: decision.decidedAt || iso(0), createdAt: iso(0), sourceType: 'manual', isSample: false, reviewDue: false, supersededBy: null, tags: [], alternatives: decision.alternatives || [] };
     nextId += 1;
     decisions.push(created);
-    return created;
+    return { decision: created, flagged: openWork(created.watchTerms).length };
   },
   'decisions.supersede': ({ id, decision }) => {
     const previous = decisions.find((d) => d.id === Number(id));
-    const created = handlers['decisions.save']({ decision });
+    const result = handlers['decisions.save']({ decision });
     previous.status = 'superseded';
-    previous.supersededBy = created.id;
-    return created;
+    previous.supersededBy = result.decision.id;
+    return result;
   },
   'decisions.delete': ({ id }) => {
     decisions.splice(decisions.findIndex((d) => d.id === Number(id)), 1);
@@ -154,7 +161,15 @@ const handlers = {
       return { dismissed: true };
     }
     candidate.status = 'recorded';
-    return { decision: handlers['decisions.save']({ decision }) };
+    return handlers['decisions.save']({ decision });
+  },
+  'inbox.lookBack': () => {
+    const past = [
+      { id: 2, sourceType: 'jira_comment', sourceRef: 'comment:2', sourceUrl: null, issueId: '10104', issueKey: 'TD-45', issueSummary: 'Add a progress stepper to checkout', excerpt: 'After the test we agreed to stop asking for a phone number at checkout.', suggestedTitle: 'Stop asking for a phone number at checkout', author: ME, status: 'new', decisionId: null, createdAt: iso(410) },
+      { id: 3, sourceType: 'jira_issue', sourceRef: 'issue:10103', sourceUrl: null, issueId: '10103', issueKey: 'TD-44', issueSummary: 'Export checkout events to the US-hosted analytics warehouse', excerpt: 'Decision: event names are lower case with dots.', suggestedTitle: 'Event names are lower case with dots', author: ME, status: 'new', decisionId: null, createdAt: iso(75) },
+    ].filter((c) => !candidates.some((known) => known.id === c.id));
+    candidates = [...candidates, ...past];
+    return { project: { key: 'TD', name: 'Tally Dev' }, read: 24, more: false, found: 3, added: past.length };
   },
   insights: () => {
     const byId = new Map(decisions.map((d) => [d.id, d]));

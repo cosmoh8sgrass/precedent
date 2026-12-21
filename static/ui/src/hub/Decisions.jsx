@@ -66,11 +66,14 @@ export default function Decisions({ go }) {
             <Button kind="primary" icon="plus" onClick={() => go('/new')}>
               Record your first decision
             </Button>
+            <Button icon="search" onClick={() => go('/inbox')}>
+              Find past decisions
+            </Button>
             <Button onClick={() => go('/setup')}>Load sample data</Button>
           </div>
         }
       >
-        Record what your team decided and why. Precedent attaches each decision to the work it governs and flags new work that goes against it.
+        Record what your team decided and why, or let Precedent find what was already decided in your comments. Each decision is attached to the work it governs, and work that goes against it is flagged.
       </Empty>
     );
   }

@@ -1,5 +1,6 @@
 import Resolver from '@forge/resolver';
 import { proposalReport } from './actions.js';
+import { findPastDecisions, flagOpenWork, flagOpenWorkAfterSave, openWorkMentioning } from './backlog.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
@@ -14,6 +15,7 @@ import {
   editDecision,
   recordCheck,
   removeDecision,
+  normalizeDecision,
   resolveScope,
   supersedeDecision,
 } from './decisions.js';
@@ -110,14 +112,37 @@ define('decisions.get', async ({ id }, context) => {
   return { ...detail, checks: detail.checks.filter(canSee) };
 });
 
+/** Answers a save with the decision and how much work already in the backlog it runs into. */
+async function saved(decision, actor) {
+  const { autoFlag } = await getSettings();
+  const openWork = autoFlag ? await flagOpenWorkAfterSave(decision, actor) : { found: [], flagged: 0 };
+  return { decision, flagged: openWork.flagged };
+}
+
 define('decisions.save', async ({ id, decision }, context) => {
   if (!decision) throw new InputError('Nothing to save.');
-  return id ? editDecision(requireId(id), decision, context.accountId) : createDecision({ ...decision, sourceType: decision.sourceType || 'manual' }, context.accountId);
+  const result = id
+    ? await editDecision(requireId(id), decision, context.accountId)
+    : await createDecision({ ...decision, sourceType: decision.sourceType || 'manual' }, context.accountId);
+  return saved(result, context.accountId);
 });
 
 define('decisions.supersede', async ({ id, decision }, context) => {
   if (!decision) throw new InputError('Describe the decision that replaces this one.');
-  return supersedeDecision(requireId(id), { ...decision, sourceType: 'manual' }, context.accountId);
+  return saved(await supersedeDecision(requireId(id), { ...decision, sourceType: 'manual' }, context.accountId), context.accountId);
+});
+
+// What a decision would run into, asked while it is still being written.
+define('openWork.preview', async ({ watchTerms, anchors }) => {
+  const draft = normalizeDecision({ watchTerms: watchTerms || [], anchors: anchors || [] }, { partial: true });
+  return { issues: await openWorkMentioning(draft) };
+});
+
+define('openWork.check', async ({ id }, context) => {
+  const decision = await repo.getDecision(requireId(id));
+  if (!decision) throw new InputError('That decision no longer exists.');
+  const { found, flagged } = await flagOpenWork(decision, context.accountId);
+  return { found: found.length, flagged };
 });
 
 define('decisions.delete', async ({ id }) => ({ deleted: await removeDecision(requireId(id)) }));
@@ -148,7 +173,8 @@ define('inbox.list', async () => {
 
 define('inbox.resolve', async ({ id, action, decision }, context) => {
   const candidate = await repo.getCandidate(Number(id));
-  if (!candidate) throw new InputError('That suggestion is no longer in the inbox.');
+  // Someone who cannot open the work item is told the same as if the suggestion were gone.
+  if (!candidate || !(await viewerCanSee(issueIdsOf([candidate])))(candidate)) throw new InputError('That suggestion is no longer in the inbox.');
   if (action === 'dismiss') {
     await repo.resolveCandidate(candidate.id, 'dismissed');
     return { dismissed: true };
@@ -164,8 +190,10 @@ define('inbox.resolve', async ({ id, action, decision }, context) => {
     context.accountId
   );
   await repo.resolveCandidate(candidate.id, 'recorded', created.id);
-  return { decision: created };
+  return saved(created, context.accountId);
 });
+
+define('inbox.lookBack', async ({ projectId }) => findPastDecisions(projectId));
 
 define('insights', async () => {
   const [decisions, checks, counts] = await Promise.all([repo.listDecisions(), repo.recentChecks(500), repo.counts()]);

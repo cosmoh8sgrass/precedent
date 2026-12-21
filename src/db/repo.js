@@ -317,6 +317,21 @@ export async function checksForDecision(decisionId, limit = 50) {
   return rows.map(toCheck);
 }
 
+export async function checksForIssues(issueIds) {
+  if (!issueIds.length) return [];
+  const rows = await query(`SELECT * FROM checks WHERE issue_id IN (${placeholders(issueIds)}) ORDER BY created_at DESC, id DESC`, issueIds.map(String));
+  return rows.map(toCheck);
+}
+
+/** Work items ever checked, against the given decisions or against any. */
+export async function checkedIssueIds(decisionIds = null) {
+  if (decisionIds && !decisionIds.length) return [];
+  const rows = decisionIds
+    ? await query(`SELECT DISTINCT issue_id FROM checks WHERE decision_id IN (${placeholders(decisionIds)})`, decisionIds)
+    : await query('SELECT DISTINCT issue_id FROM checks');
+  return rows.map((row) => String(row.issue_id));
+}
+
 export async function recentChecks(limit = 200) {
   const rows = await query(`SELECT * FROM checks ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`);
   return rows.map(toCheck);
@@ -358,7 +373,7 @@ export async function insertCandidate(candidate) {
       candidate.excerpt,
       candidate.suggestedTitle ? String(candidate.suggestedTitle).slice(0, 255) : null,
       candidate.author || null,
-      now(),
+      candidate.createdAt ? new Date(candidate.createdAt).toISOString() : now(),
     ]
   );
   return rows.affectedRows === 1;
@@ -424,8 +439,9 @@ export async function counts() {
 
 export async function deleteSampleData() {
   const ids = (await query('SELECT id FROM decisions WHERE is_sample = 1')).map((row) => row.id);
+  const issueIds = await checkedIssueIds(ids);
   await deleteDecisions(ids);
-  return ids;
+  return { ids, issueIds };
 }
 
 export async function deleteCandidatesForIssues(issueIds) {

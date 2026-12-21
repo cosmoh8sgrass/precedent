@@ -39,6 +39,32 @@ modules:
           type: default
       dynamicProperties:
         function: fn-panel-status
+
+  # Where a work item stands against the recorded decisions, searchable in JQL:
+  # precedentStatus = conflict, precedentDecision = "PRC-12"
+  jira:entityProperty:
+    - key: precedent-status
+      entityType: issue
+      propertyKey: precedent
+      values:
+        - path: status
+          type: string
+          searchAlias: precedentStatus
+        - path: decisions
+          type: string
+          searchAlias: precedentDecision
+
+  # Optional guardrail an admin can put on a workflow transition.
+  jira:workflowValidator:
+    - key: precedent-no-conflict
+      name: No open conflict with a recorded decision
+      description: Stops the transition while Precedent has a confirmed conflict with a recorded decision on the work item. A watch term nobody has judged yet does not stop it.
+      projectTypes:
+        - company-managed
+        - team-managed
+      expression: issue.properties['precedent'] == null || issue.properties['precedent']['status'] != 'conflict'
+      errorMessage: This work conflicts with a recorded decision. Open the Precedent panel to see which one and why, then change the work or supersede the decision.
+
   trigger:
     - key: issue-events
       function: fn-issue-event
@@ -128,6 +154,8 @@ modules:
           - search-decisions
           - record-decision
           - supersede-decision
+          - get-applicable-decisions
+          - log-precedent-check
     - key: decision-review
       source:
         dir: skills/decision-review

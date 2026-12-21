@@ -1,7 +1,7 @@
 ---
 name: decision-capture
 description: Turn a discussion into a well-formed decision record with a checkable statement, rationale, rejected alternatives, scope and watch terms. Use when asked to record, capture, log or save a decision, or when a comment thread has clearly settled a question.
-allowed-tools: get-work-item-discussion search-decisions record-decision supersede-decision
+allowed-tools: get-work-item-discussion search-decisions record-decision supersede-decision get-applicable-decisions log-precedent-check
 ---
 
 # Capturing a decision
@@ -16,6 +16,7 @@ A decision record is only useful if someone can later check work against it. Thi
 4. **Draft the record** using the fields below and show it to the user.
 5. **Wait for confirmation.** Only after the user agrees, call `record-decision` (or `supersede-decision`).
 6. **Report** the new decision key and link.
+7. **Reach the backlog.** The result lists open work that already mentions a watch term in `openWorkToCheck`. Name those work items and offer to check them. If the user agrees, take them one at a time: call `get-applicable-decisions` for the work item, judge it against the new decision only, and call `log-precedent-check` with the verdict. A mention is a hint, not proof, so read the description first.
 
 ## Writing each field
 

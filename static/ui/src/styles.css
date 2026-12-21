@@ -1357,6 +1357,50 @@ button {
   gap: 8px;
 }
 
+.open-work {
+  display: grid;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--pc-border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.open-work:has(> .spinner) {
+  display: flex;
+  align-items: center;
+}
+
+.open-work-hits {
+  border-color: var(--pc-warning-border);
+  background: var(--pc-warning-bg);
+}
+
+.open-work ul {
+  display: grid;
+  gap: 8px;
+}
+
+.open-work li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+}
+
+.open-work-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-work-terms {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .editor-foot {
   display: flex;
   gap: 8px;
@@ -1419,6 +1463,29 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.look-back {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 16px;
+}
+
+.look-back-text {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 320px;
+  max-width: 62ch;
+}
+
+.look-back-result,
+.look-back .field-error {
+  flex: 1 0 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--pc-border);
 }
 
 /* ---- insights ------------------------------------------------------------------------------- */

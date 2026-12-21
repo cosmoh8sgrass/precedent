@@ -22,6 +22,21 @@ export function againstDecisionsInForce(checks, decisions) {
   return checks.filter((check) => inForce.has(check.decisionId));
 }
 
+/**
+ * One work item's standing checks, summed up for everything outside this app: { status, decisions }.
+ * The worst standing check decides the status. A conflict someone confirmed and a watch term nobody
+ * has looked at yet are kept apart, because only the first should ever hold work back. For the
+ * same reason, going against a decision that is only proposed is something to review.
+ */
+export function statusFrom(standing, decisions) {
+  const byId = new Map(decisions.map((d) => [d.id, d]));
+  const counted = againstDecisionsInForce(standing, decisions).filter((c) => c.verdict !== 'dismissed');
+  const open = counted.filter(isOpen);
+  const agreed = (c) => byId.get(c.decisionId).status === 'accepted';
+  const status = open.some((c) => c.verdict === 'conflicts' && agreed(c)) ? 'conflict' : open.length ? 'review' : counted.length ? 'clear' : 'none';
+  return { status, decisions: counted.map((c) => byId.get(c.decisionId).key).sort() };
+}
+
 export const isOpen = (check) => check.verdict === 'flagged' || check.verdict === 'conflicts';
 
 /** Counts per decision: { [decisionId]: { open, conflicts, cleared } }. */

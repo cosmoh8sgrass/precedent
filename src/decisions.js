@@ -3,6 +3,7 @@ import { canBrowse, getIssue, getProject, needsConsent, searchIssues } from './j
 import { governedWork, spaceWork } from './graph/twg.js';
 import { pushDecisions, removeDecisions } from './graph/connector.js';
 import { parseScopeToken } from './engine/scope.js';
+import { publishStatus } from './status.js';
 import { parseList, truncate } from './util/text.js';
 
 const STATUSES = ['proposed', 'accepted', 'superseded', 'retired'];
@@ -158,6 +159,7 @@ export async function editDecision(id, raw, actor) {
   const decision = await repo.updateDecision(id, Object.fromEntries(changed.map((field) => [field, patch[field]])));
   if (changed.includes('status')) {
     await repo.logEvent(id, 'status_changed', actor, { from: existing.status, to: patch.status });
+    await publishStatus(await repo.checkedIssueIds([id]));
   }
   const others = changed.filter((field) => field !== 'status');
   if (others.length) await repo.logEvent(id, 'updated', actor, { fields: others });
@@ -186,6 +188,7 @@ export async function supersedeDecision(id, raw, actor, { publishNow = true } = 
   const retired = await repo.updateDecision(id, { status: 'superseded', supersededBy: successor.id });
   await repo.logEvent(id, 'superseded', actor, { by: successor.key });
   await repo.logEvent(successor.id, 'created', actor, { supersedes: previous.key });
+  await publishStatus(await repo.checkedIssueIds([id]));
   if (!publishNow) return successor;
   await publish(retired);
   return publish(successor);
@@ -194,7 +197,9 @@ export async function supersedeDecision(id, raw, actor, { publishNow = true } = 
 export async function removeDecision(id) {
   const existing = await repo.getDecision(id);
   if (!existing) return false;
+  const issueIds = await repo.checkedIssueIds([id]);
   await repo.deleteDecision(id);
+  await publishStatus(issueIds);
   await removeDecisions([id]);
   return true;
 }
@@ -214,6 +219,7 @@ export async function recordCheck({ decisionId, issue, verdict, source, explanat
     actor,
   });
   await repo.logEvent(decisionId, 'checked', actor, { issueKey: issue.key, verdict, source });
+  await publishStatus([issue.id]);
   return decision;
 }
 

@@ -7,6 +7,7 @@ import { addComment, doc, getIssue, link, paragraph, panel, strong, text } from 
 import { syncAll } from './graph/connector.js';
 import { adfToText } from './util/text.js';
 import { decisionUrl, getSettings, getSite, issueUrl, rememberSite } from './site.js';
+import { publishAllStatuses, publishStatus } from './status.js';
 
 const cloudIdFrom = (context) => context?.installContext?.split('/').pop() || context?.cloudId || null;
 
@@ -77,6 +78,7 @@ export async function onIssueEvent(event, context) {
 
   const cleared = await clearStaleFlags(evaluation);
   const fresh = await flagAndNotify(evaluation, settings);
+  if (cleared.length || fresh.length) await publishStatus([evaluation.issue.id]);
   report('issue-event', {
     issue: evaluation.issue.key,
     type: event.eventType,
@@ -149,10 +151,11 @@ export async function onLifecycle(event, context) {
   report('lifecycle', { event: event?.eventType || 'unknown', schema: 'ready' });
 }
 
-/** Daily: keep the Teamwork Graph copy of every decision in step with the source of truth. */
+/** Daily: keep the copies held in the Teamwork Graph and on work items in step with the source of truth. */
 export async function dailySweep() {
   await ensureSchema();
-  report('daily-sweep', await syncAll());
+  const graph = await syncAll();
+  report('daily-sweep', { ...graph, statuses: await publishAllStatuses() });
 }
 
 /** Badge on the collapsed work item panel, so a conflict is visible without opening anything. */

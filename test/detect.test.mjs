@@ -37,6 +37,10 @@ test('the suggested title drops the lead-in and keeps the substance', () => {
   assert.equal(suggestTitle('Decision: going with at-least-once delivery.'), 'Going with at-least-once delivery');
 });
 
+test('a suggested title drops what led up to the decision', () => {
+  assert.equal(suggestTitle('After the spike we decided to use the managed queue for webhook delivery.'), 'Use the managed queue for webhook delivery');
+});
+
 test('a suggested title stops before the reason', () => {
   assert.equal(
     suggestTitle('We decided to keep card data out of our systems entirely and tokenise with the payment provider vault, so card numbers never reach our servers and the yearly audit stays small.'),

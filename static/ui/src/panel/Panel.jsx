@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { events } from '@forge/bridge';
-import { askAgent, call, hubUrl, notify, openInNewTab, rovoEnabled } from '../api.js';
-import { Banner, Button, Icon, Mark, Spinner, StateLozenge, StatusLozenge, Term, Via, useResolver } from '../ui.jsx';
+import { call, hubUrl, notify, openInNewTab, rovoEnabled } from '../api.js';
+import { Banner, Button, Icon, Mark, Spinner, StateLozenge, StatusLozenge, Term, Via, useAskAndWatch, useResolver } from '../ui.jsx';
 
 // Decisions that reach a work item through a relationship are the ones people do not expect, so
 // they are listed in full. Site-wide and space-wide decisions apply to everything and stay folded.
@@ -149,22 +149,7 @@ export default function Panel() {
     rovoEnabled().then(setCanAsk, () => setCanAsk(false));
   }, []);
 
-  // The agent records its verdict in Precedent, which Jira does not announce to the page. So
-  // after handing over to the agent, the panel looks again every few seconds for a while.
-  const watching = useRef(null);
-  const onAsk = useCallback(
-    (prompt) => {
-      askAgent(prompt);
-      clearInterval(watching.current);
-      const started = Date.now();
-      watching.current = setInterval(() => {
-        if (Date.now() - started > 180000) clearInterval(watching.current);
-        else reload({ quiet: true });
-      }, 5000);
-    },
-    [reload]
-  );
-  useEffect(() => () => clearInterval(watching.current), []);
+  const onAsk = useAskAndWatch(reload);
 
   useEffect(() => {
     const subscription = events.on('JIRA_ISSUE_CHANGED', () => reload({ quiet: true }));

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { call, issueUrl, openInNewTab } from './api.js';
+import { askAgent, call, issueUrl, openInNewTab } from './api.js';
 
 const ICONS = {
   plus: <path d="M8 3v10M3 8h10" />,
@@ -263,6 +263,30 @@ export function useResolver(name, payload, deps = []) {
     load();
   }, [load]);
   return { ...state, reload: load };
+}
+
+const WATCH_FOR = 180000;
+const WATCH_EVERY = 5000;
+
+/**
+ * Hands a prompt to the agent, then looks for what it recorded. The agent writes its verdicts to
+ * Precedent, which Jira does not announce to the page, so the page checks for a few minutes.
+ */
+export function useAskAndWatch(reload) {
+  const watching = useRef(null);
+  useEffect(() => () => clearInterval(watching.current), []);
+  return useCallback(
+    (prompt) => {
+      askAgent(prompt);
+      clearInterval(watching.current);
+      const started = Date.now();
+      watching.current = setInterval(() => {
+        if (Date.now() - started > WATCH_FOR) clearInterval(watching.current);
+        else reload({ quiet: true });
+      }, WATCH_EVERY);
+    },
+    [reload]
+  );
 }
 
 const peopleCache = new Map();

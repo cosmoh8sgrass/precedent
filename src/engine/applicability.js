@@ -107,6 +107,8 @@ export async function evaluateIssue({ issueIdOrKey, cloudId, asUser = false, iss
   return { issue, context, ...assess({ issue, active, viaByDecision, checks }) };
 }
 
+export const mentions = (terms) => `Mentions ${terms.map((t) => `"${t}"`).join(', ')}, which this decision watches for.`;
+
 /**
  * Records a "flagged" check for every watch-term hit that has not been looked at yet.
  * Returns the newly flagged items so the caller can notify people once, not on every edit.
@@ -120,7 +122,7 @@ export async function persistFlags(evaluation, actor = null) {
       issueId: evaluation.issue.id,
       issueKey: evaluation.issue.key,
       issueSummary: evaluation.issue.summary,
-      explanation: `Mentions ${item.signal.map((t) => `"${t}"`).join(', ')}, which this decision watches for.`,
+      explanation: mentions(item.signal),
       matchedTerms: item.signal,
       actor,
     });
