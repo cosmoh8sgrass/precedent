@@ -1,7 +1,7 @@
 # Privacy
 
-Precedent runs entirely on Atlassian Forge. It has no servers of its own, sends nothing to any
-outside service, and its developer has no access to your data.
+Precedent runs entirely on Atlassian Forge. It has no servers of its own and sends nothing to any
+outside service. Its developer cannot read what it stores on your site.
 
 ## What it stores
 
@@ -22,7 +22,14 @@ a page needs them.
 - One comment on a work item when a new flag is raised. This can be turned off in Setup.
 - A work item property called `precedent`, holding the item's status and the keys of the decisions
   it was checked against.
-- If an admin connects the Teamwork Graph connector: each decision, as a document in the graph.
+- If an admin connects the Teamwork Graph connector: each decision, as a document in the graph that
+  everyone on the site can find.
+
+## Logs
+
+The app writes technical logs: which function ran, whether it worked, work item and decision keys,
+and error messages. They do not include the text of decisions or comments. The developer can see
+these logs to fix problems; an admin can turn that off in Atlassian Administration.
 
 ## AI
 

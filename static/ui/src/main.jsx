@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { view } from '@forge/bridge';
 import { call, setSession } from './api.js';
@@ -20,6 +20,21 @@ function Fatal({ message }) {
   );
 }
 
+function Starting() {
+  const [slow, setSlow] = useState(false);
+  // The first person to open the app after an install waits while its tables are created.
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 2500);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className="loading loading-page" role="status">
+      <span className="spinner" />
+      {slow ? <span>Starting Precedent. The first time takes a little longer.</span> : null}
+    </div>
+  );
+}
+
 async function start() {
   // The styles are written against Atlassian design tokens, so the app follows Jira's light or dark theme.
   view.theme.enable().catch((error) => console.warn('Theme could not be applied', error));
@@ -33,9 +48,5 @@ async function start() {
   }
 }
 
-root.render(
-  <div className="loading loading-page" role="status">
-    <span className="spinner" />
-  </div>
-);
+root.render(<Starting />);
 start();

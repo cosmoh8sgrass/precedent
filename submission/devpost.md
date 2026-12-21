@@ -36,11 +36,17 @@ been here before". Precedent adds it.
 
 ### What it does
 
-Precedent is a decision memory for Jira software teams. Record a decision once, on an epic or a
-space, and every work item underneath inherits it through the Teamwork Graph. New work that goes
-against a decision is flagged the moment it is created, a Rovo agent says whether it really
-conflicts, and coding agents can ask the same question over MCP before they write code.
+Precedent is a decision memory for Jira software teams, and the guardrail that comes with it. It
+finds the decisions your team already made in old comment threads, and records new ones once, on
+an epic or a space, for every work item underneath to inherit through the Teamwork Graph. From
+then on, work that goes against a decision is flagged as it is written, a Rovo agent says whether
+it really conflicts, and with one workflow rule Jira refuses to start it until someone changes the
+work or changes the decision. Coding agents ask the same question over MCP before they write code.
 
+- **It finds what you already decided.** Point it at a space and it reads the descriptions and
+  comments of existing work for decision language ("we decided", "going with"). New comments are
+  read as they arrive. Matches wait in an inbox with the title, scope and date filled in. Nothing
+  is recorded until a person confirms it.
 - **Record a decision once.** What was decided, why, what was rejected, who decided, and when to
   look at it again. Each decision gets a key (PRC-12) and *watch terms*: the words that would show
   up in work that goes against it.
@@ -48,24 +54,29 @@ conflicts, and coding agents can ask the same question over MCP before they writ
   every work item under it. Record it on a blocker and it applies to the work it blocks. The panel
   on each work item lists the decisions that govern it and the relationship each one arrived
   through.
-- **New work is checked when it is created.** A work item that mentions a watch term is flagged
-  within seconds and gets one comment linking the decision. The flag is a plain rule, not a model,
-  so it is fast and predictable.
+- **Work is flagged in both directions.** A new work item that mentions a watch term is flagged
+  within seconds and gets one comment linking the decision. Record a decision today and the open
+  work that already mentions its terms is flagged too; the form shows how much there is while you
+  type. The flag is a plain rule, not a model, so it is fast and predictable.
 - **A Rovo agent gives the verdict.** A watch term is a hint, not proof. The agent reads the work
   item and the decision, says whether they really conflict, explains the original reasoning, and
-  offers the two ways out: change the work, or supersede the decision. Its verdict is logged on the
-  work item. A flag that turns out fine is cleared.
+  offers the two ways out: change the work, or supersede the decision. It can judge a batch of
+  flagged items in one run. A person confirms before a verdict is logged, and a flag that turns
+  out fine is cleared.
+- **The agent works from the workflow.** Put it on a Jira transition and it checks a card by itself
+  as the card moves.
+- **Jira stops the conflict.** Our workflow rule, "No open conflict with a recorded decision",
+  refuses the transition while a confirmed conflict is open and says which panel to look at. A
+  flag nobody has judged never blocks anyone.
 - **Check a plan before you start.** Describe a change in a sentence and see which decisions it
   runs into, before there is a ticket at all.
 - **Coding agents ask first.** The same tools are exposed over MCP. A coding agent calls
   `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. An
   open skill file in the repository teaches any agent when to ask.
-- **Decisions are caught where they happen.** Comments and new work items are scanned for decision
-  language ("we decided", "going with"). Matches wait in an inbox for a person to confirm, with the
-  title and scope already filled in.
-- **Decisions live in the graph.** A Teamwork Graph connector writes each decision in as a document
-  linked to its work items. Rovo Search returns them, and Rovo's answer to "where is customer data
-  allowed to be stored?" cites the decisions by key.
+- **Decisions live in the graph, and in Jira search.** A Teamwork Graph connector writes each
+  decision in as a document linked to its work items, so Rovo's answer to "where is customer data
+  allowed to be stored?" cites the decisions by key. In JQL, `precedentStatus = conflict` finds
+  every open conflict.
 - **Decisions change, with history.** Superseding a decision keeps the old one and shows the
   lineage. Insights shows which decisions new work keeps colliding with: those are either unknown
   to the team or no longer right.
@@ -84,7 +95,12 @@ Precedent is a Forge app with no external services.
 - **Teamwork Graph**: the graph API for hierarchy and links, and a `graph:connector` that ingests
   decisions as `atlassian:document` objects associated with their work items.
 - **Rovo**: one agent, three skills (check, capture, review) and nine actions. Each action returns
-  compact JSON with a `guidance` line that tells the model what to do next.
+  compact JSON with a `guidance` line that tells the model what to do next. The agent runs in chat,
+  from the work item panel and from a workflow transition.
+- **Workflow and search**: every checked work item carries its standing as a work item property.
+  A `jira:entityProperty` module makes it searchable in JQL, and a `jira:workflowValidator` module
+  reads the same property in a Jira expression, so Jira itself holds the line without waiting on
+  our code.
 - **MCP**: a `rovo:mcp` module exposes the same nine actions as tools.
 - **Forge SQL** for decisions, anchors, checks, the inbox and the activity log. Product and
   scheduled triggers for flagging, detection and graph sync.
@@ -100,6 +116,8 @@ Precedent is a Forge app with no external services.
 - A watch term matching is not a conflict. A cache in a key-value store mentions the term and
   breaks no rule. That is why the rule's flag and the agent's verdict are two steps with two
   states, and why the sample scenario includes one of each.
+- Stopping work is a strong move, and a word match has not earned it. Only a conflict that the agent
+  or a person judged, and a person confirmed, can block a transition.
 - An agent that reads Jira on someone's behalf must not show them work they cannot see. Actions
   run as the signed-in user, and where there is no user token they check that person's browse
   permission first.
@@ -108,6 +126,11 @@ Precedent is a Forge app with no external services.
 
 ### Accomplishments that we're proud of
 
+- The whole loop runs inside Jira on a real site: a card moves, the agent checks it by itself, a
+  person confirms the conflict, Jira refuses to start the work, the description is changed, the
+  agent checks again, and the card goes through.
+- A team does not start from an empty page. On our test site one look through 24 existing work items
+  queued five decisions nobody had recorded.
 - The first flag needs no AI and no configuration: install, load the sample scenario, open a work
   item.
 - Every decision shown on a work item says *why* it applies: "inherited from parent PAY-12",
@@ -120,11 +143,10 @@ Precedent is a Forge app with no external services.
 ### What we learned
 
 Rules and language models are better together than either alone. Rules decide *when* to look,
-cheaply and predictably. The model decides *what it means*, and only when someone asks.
+cheaply and predictably. The model decides *what it means*. A person decides *what happens next*.
 
 ### What's next for Precedent
 
-- A workflow validator that blocks a transition while a conflict is open.
 - Decisions that inherit from goals. The code path exists; we have not proven it on a real site,
   so we do not claim it.
 - Decisions captured from Confluence pages and meeting notes.
@@ -139,8 +161,9 @@ _Field: "Explain how your app meets the technology requirements"._
 
 Precedent is built entirely on Forge and integrates with Jira, Rovo and the Teamwork Graph:
 
-- Jira: `jira:globalPage` and `jira:issueContext` modules (Custom UI), product event triggers for
-  work item and comment events, a scheduled trigger, the Jira REST API.
+- Jira: `jira:globalPage` and `jira:issueContext` modules (Custom UI), a `jira:workflowValidator`,
+  a `jira:entityProperty` for JQL, product event triggers for work item and comment events, a
+  scheduled trigger, the Jira REST API.
 - Rovo: `rovo:agent`, three `rovo:skill` modules, nine `action` modules, and a `rovo:mcp` module.
 - Teamwork Graph: the Teamwork Graph API for relationships, and a `graph:connector` module that
   writes decisions into the graph.
@@ -162,12 +185,17 @@ The Precedent agent is the reviewer every team wishes had perfect memory. It has
 - **Decision review**: list the decisions that are overdue, still only proposed, or colliding with
   new work, and recommend which to re-confirm and which to supersede.
 
-It is launched from the work item panel and from the plan check with the context already filled
-in. In the demo it gives both verdicts: "conflicts" on a work item that moves session state into a
-document store, and "complies" on a cache that trips the same watch term. It cites decisions by
-key from what its actions return, and its first instruction is never to invent one: when nothing
-has been recorded, it says so. The three skills and nine actions are separate modules, so the same
-tools serve the agent, the MCP server and anything else that can call a Forge action.
+It meets people in three places. From the work item panel and the plan check it opens with the
+context already filled in. From a decision it judges a batch of flagged work items in one run. And
+from the Jira workflow it starts by itself when a card moves, and its verdict decides whether the
+card may go further.
+
+In the demo it gives both verdicts: "conflicts" on a work item that moves session state into a
+document store, and "complies" once the description is changed. It cites decisions by key from what
+its actions return, and its first instruction is never to invent one: when nothing has been
+recorded, it says so. Everything it writes waits for a person to confirm. The three skills and nine
+actions are separate modules, so the same tools serve the agent, the MCP server and anything else
+that can call a Forge action.
 
 ### Best app with Atlassian MCP
 
@@ -216,9 +244,14 @@ Rovo must be enabled on the site for the agent. Everything else works without it
 5. Create any work item whose summary mentions "graph database". Within a few seconds it has a
    comment from Precedent and a flag in its panel.
 6. In **Apps → Precedent** open **Check a plan** and try an example, then look at **Insights**.
+7. Open **Inbox**, pick a space with some history and choose **Look through past work**.
+8. Search Jira for `precedentStatus in (conflict, review)`.
 
-Optional, for a site admin (both are described on the Setup tab):
+Optional, for an admin (all are described on the Setup tab):
 
+- Workflow: open a company-managed space's settings → Workflows → edit. **Add agent**: Precedent, on
+  an early transition. **Add rule**: "No open conflict with a recorded decision", on the transition
+  into In Progress. Update the workflow, then move the session state item through it.
 - Teamwork Graph connector: Atlassian Administration → Apps → Sites → your site → Connected apps →
   Precedent → Connections → Connect, then **Sync now** on the Setup tab. Search Jira for
   "relational database" and filter to the Precedent source.
