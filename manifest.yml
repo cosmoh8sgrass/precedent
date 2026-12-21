@@ -234,7 +234,7 @@ modules:
           title: Title
           type: string
           required: true
-          description: A short imperative title, such as "PostgreSQL is the only primary datastore for new services".
+          description: A short imperative title, such as "One relational database is the system of record for every service".
         statement:
           title: Statement
           type: string
@@ -259,7 +259,7 @@ modules:
           title: Watch terms
           type: string
           required: true
-          description: Three to eight comma-separated lower-case words or phrases that would appear in work that CONFLICTS with this decision, such as the rejected options ("mongodb, dynamodb").
+          description: Three to eight comma-separated lower-case words or phrases that would appear in work that CONFLICTS with this decision, such as the rejected options ("nosql, document store").
         appliesTo:
           title: Applies to
           type: string

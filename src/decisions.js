@@ -17,7 +17,7 @@ function cleanAlternatives(value) {
       .map((item) => (typeof item === 'string' ? { option: item.trim(), reason: '' } : { option: String(item.option || '').trim(), reason: String(item.reason || '').trim() }))
       .filter((item) => item.option);
   }
-  // Agents pass one string: "MongoDB - no multi-document transactions; DynamoDB - lock-in".
+  // Agents pass one string: "Document store - no transactions; Key-value store - vendor lock-in".
   return String(value)
     .split(/;|\n/)
     .map((part) => {

@@ -19,7 +19,7 @@ A decision record is only useful if someone can later check work against it. Thi
 
 ## Writing each field
 
-**title**: short and imperative, readable in a list. "PostgreSQL is the only primary datastore for new services", not "Database discussion".
+**title**: short and imperative, readable in a list. "One relational database is the system of record for every service", not "Database discussion".
 
 **statement**: the rule itself, in one to three sentences, specific enough that a reviewer could hold a work item up against it. Include the boundary: what it covers and what it does not.
 - Checkable: "Personal data of EU residents is stored and processed only in EU regions. It is not copied to any other region, including for analytics."
@@ -30,7 +30,7 @@ A decision record is only useful if someone can later check work against it. Thi
 **alternativesConsidered**: what was rejected, as "option - why rejected" separated by semicolons. If the thread did not discuss alternatives, leave it empty rather than inventing some.
 
 **watchTerms**: three to eight lower-case words or short phrases that would appear in future work that goes AGAINST this decision. These drive automatic flagging, so choose them carefully.
-- Use the rejected alternatives and their common names: "mongodb, mongo, dynamodb".
+- Use the rejected alternatives and their common names: "nosql, document store, key-value store".
 - Use phrases for the forbidden approach: "release branch", "us-east", "multi-step".
 - Do not use words that describe complying work, or generic words ("database", "data", "api"): they flag everything.
 

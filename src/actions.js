@@ -166,8 +166,9 @@ export async function getApplicableDecisions(payload, context) {
         lastCheck: item.check ? { verdict: item.check.verdict, by: item.check.source, note: truncate(item.check.explanation, 200) } : null,
       })),
       guidance:
-        'For each decision, judge whether the work item as written complies with or conflicts with the decision statement. ' +
-        'watchTermsFound is a hint, not proof: read the description. Then call log-precedent-check once per decision you judged.',
+        'Read each decision statement against the work item as written. If the user asked about one decision, judge only that one. ' +
+        'Otherwise report in detail only what matters: conflicts, every decision with watchTermsFound (whichever way it goes), and cases a person must decide; sum up the rest in one line. ' +
+        'watchTermsFound is a hint, not proof: read the description. Then call log-precedent-check once for each decision you reported as conflicting or complying.',
     };
   });
 }

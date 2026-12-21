@@ -30,7 +30,7 @@ design.
 
 1. Call `check-proposal` with `proposal` set to two or three sentences describing what you intend
    to do. Name the concrete things: the library, the datastore, the cloud region, the protocol. The
-   tool matches on them, so "add a cache" finds less than "add Redis as a session cache in us-east-1".
+   tool matches on them, so "add a cache" finds less than "add an in-memory session cache in the us-east region".
 2. Read the result.
    - `likelyConflicts` is above zero: **stop**. Do not start the implementation. Read each returned
      `statement`. If your plan breaks the rule, tell the user which decision it breaks, quote the
@@ -38,8 +38,8 @@ design.
      comply, or ask the decision's owners to supersede it. Never work around a decision quietly.
    - Only `related` decisions: follow them, and name them in your summary of the change.
    - Nothing returned: nothing recorded covers this. Proceed.
-3. A matched watch term is a hint, not a verdict. "Remove the last MongoDB collection" mentions
-   MongoDB and complies with a Postgres-only rule. Read the statement before you call a conflict.
+3. A matched watch term is a hint, not a verdict. "Retire the last document store" mentions
+   a document store and complies with a relational-only rule. Read the statement before you call a conflict.
 
 When the task comes from a Jira work item, call `get-applicable-decisions` with its key instead. It
 also returns decisions the work item inherits through the Teamwork Graph, for example from its
@@ -48,7 +48,7 @@ parent epic or from an item that blocks it, which a text match on your plan woul
 ## While you work
 
 Cite decision keys where they shaped the code: in the pull request description, and in a code
-comment when a reader would otherwise "fix" the choice (`// PRC-7: internal calls use gRPC`).
+comment when a reader would otherwise "fix" the choice (`// PRC-7: internal calls use binary RPC`).
 
 If you judged a work item against a decision, call `log-precedent-check` with the work item key,
 the decision key, `complies` or `conflicts`, and one sentence saying why. The verdict then shows on
@@ -59,12 +59,12 @@ the work item in Jira for the people reviewing your change.
 If the session produced a choice the next person should not have to rediscover, offer to record it.
 Draft it and show the user before calling anything:
 
-- **title**: short, stated as the rule ("Public APIs are REST; internal calls may use gRPC")
+- **title**: short, stated as the rule ("Public APIs are REST; internal calls may use binary RPC")
 - **statement**: one to three sentences someone could check work against
 - **rationale**: the reasons and evidence
 - **alternativesConsidered**: `option - why rejected; option - why rejected`
 - **watchTerms**: three to eight lower-case words that would appear in work that goes *against*
-  it, usually the rejected options (`graphql, soap`)
+  it, usually the rejected options (`soap, xml-rpc`)
 - **appliesTo**: a work item key for an epic and everything under it, a space key for a whole
   space, `label:name`, `component:name`, or `everyone`
 

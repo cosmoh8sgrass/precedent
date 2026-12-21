@@ -44,7 +44,7 @@ function TermInput({ terms, onChange }) {
           event.preventDefault();
           add(event.clipboardData.getData('text'));
         }}
-        placeholder={terms.length ? 'Add another' : 'mongodb, wizard, us-east'}
+        placeholder={terms.length ? 'Add another' : 'nosql, wizard, us-east'}
         aria-label="Add a watch term"
       />
     </div>
@@ -268,7 +268,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, se
       <div className="editor-grid">
         <div className="editor-main">
           <Field label="Title" required hint="One line someone will recognise in a list.">
-            <input value={form.title} onChange={(event) => set({ title: event.target.value })} maxLength={255} placeholder="PostgreSQL is the only primary datastore for new services" required />
+            <input value={form.title} onChange={(event) => set({ title: event.target.value })} maxLength={255} placeholder="One relational database is the system of record for every service" required />
           </Field>
           <Field label="What was decided" required hint="State the rule plainly, so that someone can tell whether their work follows it.">
             <textarea value={form.statement} onChange={(event) => set({ statement: event.target.value })} rows={4} required />
