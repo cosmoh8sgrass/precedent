@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>body{padding:0 110px}</style></head><body>
+<div class="label">A coding agent, over MCP, before it writes any code</div>
+<div class="term"><span class="p">tools/call</span> <span class="k">check-proposal</span>
+  { "proposal": <span class="s">"Store uploaded invoices in a new document database so finance can search them."</span> }
+
+{
+  "checkedAgainst": 8,
+  "likelyConflicts": 1,
+  "decisions": [{
+    "key": <span class="s">"PRC-17"</span>,
+    "title": <span class="s">"One relational database is the system of record for every service"</span>,
+    "watchTermsFound": [<span class="s">"document database"</span>],
+    "relevance": <span class="s">"likely conflict"</span>
+  }],
+  "guidance": "<span class="stop">STOP before implementing.</span> The proposal touches something a recorded
+               decision rules on. ... Do not silently work around a decision."
+}
+<span class="c"># the server's real answer, shortened to fit</span></div>
+</body></html>
