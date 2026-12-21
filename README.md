@@ -4,10 +4,12 @@
 
 **What your team already decided, where the work happens.**
 
-Precedent is a decision memory for Jira software teams. Record a decision once, on an epic or a
-space, and every work item underneath inherits it through the Teamwork Graph. New work that goes
-against a decision is flagged the moment it is created, a Rovo agent says whether it really
-conflicts, and coding agents can ask the same question over MCP before they write code.
+Precedent is a decision memory for Jira software teams. It finds the decisions your team already
+made in old comment threads, and records new ones once, on an epic or a space, for every work item
+underneath to inherit through the Teamwork Graph. From then on, work that goes against a decision
+is flagged as it is written, a Rovo agent says whether it really conflicts, and with one workflow
+rule Jira refuses to start it until someone changes the work or changes the decision. Coding agents
+ask the same question over MCP before they write code.
 
 Built on Forge for Codegeist 2026: *Build with context. Ship with confidence.*
 
@@ -27,13 +29,16 @@ before".
 
 | | |
 |---|---|
+| **Finds decisions you already made** | Point it at a space and it reads the descriptions and comments of existing work for decision language ("we decided", "going with"). New comments are read as they arrive. Matches wait in an inbox, and nothing is recorded until a person confirms it. |
 | **Decisions inherit through the graph** | A decision recorded on an epic applies to every work item under it. One recorded on a blocker applies to the work it blocks. The panel on each work item lists the decisions that govern it and the relationship each one arrived through. |
-| **New work is checked when it is created** | Each decision carries watch terms. A work item that mentions one is flagged within seconds, with one comment that links the decision. The flag is a plain rule, not a model, so it is fast and predictable. |
-| **A Rovo agent gives the verdict** | A watch term is a hint, not proof. The agent reads the work item and the decision, says whether they really conflict, and offers the two ways out: change the work, or supersede the decision. Its verdict is logged on the work item, and a flag that turns out fine is cleared. |
+| **Work is flagged both ways** | Each decision carries watch terms. New work that mentions one is flagged within seconds, with one comment that links the decision. Record a decision today and the open work that already mentions its terms is flagged too; the form shows how much there is while you type. |
+| **A Rovo agent gives the verdict** | A watch term is a hint, not proof. The agent reads the work item and the decision, says whether they really conflict, and offers the two ways out: change the work, or supersede the decision. It judges up to five items in one go, and a person confirms before a verdict is logged. |
+| **The agent works from the workflow** | Put the Precedent agent on a Jira transition and it checks a card by itself as the card moves. |
+| **Jira stops the conflict** | A workflow rule, "No open conflict with a recorded decision", refuses the transition while a confirmed conflict is open. A flag nobody has judged yet never blocks anyone. |
 | **Check a plan before you start** | Describe a change in a sentence. Precedent shows the decisions it runs into, and the agent will judge it. |
 | **Coding agents ask first** | The same tools are an MCP server. A coding agent calls `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. |
-| **Decisions are caught in conversations** | Comments and new work items are scanned for decision language ("we decided", "going with"). Matches wait in an inbox for a person to confirm. |
 | **Decisions live in the Teamwork Graph** | A connector writes each decision into the graph as a document linked to its work items, so Rovo Search finds it and Rovo answers from it. |
+| **It is searchable in Jira** | `precedentStatus = conflict` and `precedentDecision = "PRC-12"` work in JQL, so filters, boards and anything else in Jira that takes JQL can use them. |
 | **Decisions change, with history** | Superseding a decision keeps the old one and shows the lineage. Insights shows which decisions new work keeps colliding with. |
 
 | Inherited from a parent and from a blocker | A flag the agent cleared |
@@ -66,13 +71,17 @@ Rovo must be enabled on the site for the agent. Everything else works without it
 5. Create any work item whose summary mentions "graph database". Within a few seconds it has a
    comment from Precedent and a flag in its panel.
 6. Open **Check a plan** and try one of the three examples.
+7. Open **Inbox**, pick a space with some history and choose **Look through past work** to see the
+   decisions your team already made.
+8. Search Jira for `precedentStatus in (conflict, review)`.
 
-Two optional switches belong to a site admin. Both are described on the Setup tab.
+Three optional extras need an admin. All are described on the Setup tab.
 
 | Optional | Where | What it adds |
 |---|---|---|
 | Connect the graph connector | Atlassian Administration → Apps → Sites → your site → Connected apps → Precedent → Connections → Connect | Decisions appear in Rovo Search and Rovo answers |
 | Expose the MCP tools | Same place → Precedent → enable tools | Coding agents can connect to `https://mcp.atlassian.com/forge/<app-id>` |
+| Put Precedent in a workflow | Space settings → Workflows → edit → **Add agent** on an early transition and **Add rule** on the one that starts the work | The agent checks cards as they move, and a confirmed conflict cannot be started |
 
 ## Installation
 
@@ -84,9 +93,14 @@ Everything in this table was run on a real Jira site, not only in tests.
 
 | Feature | How it was checked |
 |---|---|
+| Finding past decisions | Read 24 existing work items in a space and queued five decisions that were not recorded yet |
 | Flag and comment on a new work item | Created work items by hand and through the sample; comment and flag appeared within seconds |
+| Flagging open work when a decision is recorded | The form said 12 open items already mentioned the terms; saving flagged all 12 without commenting on them. Removing a term cleared the flags that depended on it |
 | Inheritance from a parent epic and from a blocker | Panel on the sample work items, relationships read from the Teamwork Graph and Jira links |
 | Agent verdicts, both ways | "Conflicts" on the document store item, "complies" on the cache item; panel updated after each |
+| Agent on a batch | Five items judged in one run and confirmed together |
+| Agent and rule in a workflow | Moving a card to *Selected for Development* started the agent by itself. After the conflict was confirmed, Jira refused *In Progress* with our message. With the description changed and re-checked, the same move went through. An item nobody had judged was not stopped |
+| JQL | `precedentStatus` and `precedentDecision` return the right items |
 | Check a plan | Three examples on the hub page, then handed to the agent |
 | Inbox capture | Decision sentence in a comment → inbox → recorded as a decision |
 | MCP | An MCP client listed the nine tools and called `check-proposal` and `get-applicable-decisions` |
@@ -94,7 +108,8 @@ Everything in this table was run on a real Jira site, not only in tests.
 | Supersede, insights | Lineage and pressure counts on the sample data |
 
 Not proven yet, so not claimed: inheritance from goals (the code path exists, our test site had
-no goals to try it on), and the dark theme.
+no goals to try it on), and the workflow rule in a team-managed space (we ran it in a
+company-managed one).
 
 ## How it is built
 
@@ -119,6 +134,9 @@ flowchart LR
 
   WI --> ENG
   HUB --> SQL
+  WF[Workflow transition] -- starts --> AG
+  ENG -- standing per work item --> PROP[(Work item property)]
+  PROP --> JQL[JQL, filters, workflow rule]
   EV --> ENG
   AG --> ENG
   EXT --> MCP --> ENG
@@ -130,7 +148,9 @@ flowchart LR
 | Forge capability | Used for |
 |---|---|
 | `jira:globalPage`, `jira:issueContext` (Custom UI, React) | Decision hub and work item panel, with a status lozenge on the collapsed panel |
-| `rovo:agent`, `rovo:skill` × 3, `action` × 9 | The Precedent agent: check, capture and review |
+| `rovo:agent`, `rovo:skill` × 3, `action` × 9 | The Precedent agent: check, capture and review. Runs in chat, from the panel and from a workflow transition |
+| `jira:workflowValidator` | "No open conflict with a recorded decision", evaluated by Jira itself from a Jira expression |
+| `jira:entityProperty` | Publishes each work item's standing so JQL and the workflow rule can read it |
 | `rovo:mcp` | The same nine actions as tools for outside AI clients |
 | Teamwork Graph API | Work item hierarchy and links, to work out what a work item inherits and what a decision reaches |
 | `graph:connector` | Ingests decisions as `atlassian:document` objects associated with their work items |
@@ -162,7 +182,8 @@ like it.
 The flag is a word match. It costs nothing, runs on every new work item and never surprises
 anyone. It is also wrong some of the time: a cache in a key-value store mentions the term and
 breaks no rule. So the flag only says "look at this", and the Rovo agent, when asked, reads both
-texts and gives the verdict. Rules decide when to look. The model decides what it means.
+texts and gives the verdict. Rules decide when to look. The model decides what it means. A person
+confirms it, and only a confirmed conflict can stop work.
 
 ## Coding agents
 
@@ -182,11 +203,13 @@ forge install -e development
 ```
 
 `npm --prefix static/ui run dev` serves the UI outside Jira against fixture data, for design work.
+Add `?theme=dark` to see it as it looks in a dark Jira.
 
 | Path | Contents |
 |---|---|
 | `manifest.yml` | Modules, actions, scopes |
 | `src/engine/` | What governs a work item and why, plan checks, decision detection |
+| `src/backlog.js`, `src/status.js` | Checking open and past work, and publishing each item's standing to Jira |
 | `src/graph/` | Teamwork Graph queries and the connector |
 | `src/actions.js` | Agent and MCP tool handlers |
 | `src/resolvers.js`, `src/triggers.js` | UI backend and event handlers |
