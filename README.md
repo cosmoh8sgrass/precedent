@@ -15,8 +15,8 @@ Built on Forge for Codegeist 2026: *Build with context. Ship with confidence.*
 
 ![A work item flagged against a recorded decision, with the agent's verdict](docs/screenshots/item-conflict.jpg)
 
-*A new work item proposes a NoSQL document store. Precedent commented within seconds, the panel
-shows the decision and why it was made, and the Rovo agent confirmed the conflict and logged it.*
+*A work item proposes a NoSQL document store. The panel shows the decision it goes against and why
+that decision was made, and the Rovo agent has judged it: a conflict, with the reason.*
 
 ## The problem
 
@@ -36,7 +36,7 @@ before".
 | **The agent works from the workflow** | Put the Precedent agent on a Jira transition and it checks a card by itself as the card moves. |
 | **Jira stops the conflict** | A workflow rule, "No open conflict with a recorded decision", refuses the transition while a confirmed conflict is open. A flag nobody has judged yet never blocks anyone. |
 | **Check a plan before you start** | Describe a change in a sentence. Precedent shows the decisions it runs into, and the agent will judge it. |
-| **Coding agents ask first** | The same tools are an MCP server. A coding agent calls `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. |
+| **Coding agents ask first** | The same tools are an MCP server. A coding agent calls `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. When no watched word matches it is told to judge the meaning itself, not that it is clear to go. |
 | **Decisions live in the Teamwork Graph** | A connector writes each decision into the graph as a document linked to its work items, so Rovo Search finds it and Rovo answers from it. |
 | **It is searchable in Jira** | `precedentStatus = conflict` and `precedentDecision = "PRC-12"` work in JQL, so filters, boards and anything else in Jira that takes JQL can use them. |
 | **Decisions change, with history** | Superseding a decision keeps the old one and shows the lineage. Insights shows which decisions new work keeps colliding with. |
@@ -45,9 +45,13 @@ before".
 |---|---|
 | ![Decisions inherited from the parent epic and from a blocking work item](docs/screenshots/inherited.jpg) | ![A cache that trips the same watch term and complies](docs/screenshots/cache-cleared.jpg) |
 
+| Jira refuses to start work with a confirmed conflict | A coding agent that asked first, over MCP |
+|---|---|
+| ![Jira's message: this work conflicts with a recorded decision](docs/screenshots/refused.jpg) | ![A coding agent finds the conflict and writes no code](docs/screenshots/coding-agent.jpg) |
+
 | Check a plan, then ask the agent | Rovo answering from decisions in the graph |
 |---|---|
-| ![Check a plan page with the agent's verdict](docs/screenshots/plan-agent.jpg) | ![Rovo Search overview citing two Precedent decisions](docs/screenshots/search-overview.jpg) |
+| ![Check a plan page with the agent's verdict](docs/screenshots/plan-agent.jpg) | ![Rovo Search overview citing three Precedent decisions](docs/screenshots/search-overview.jpg) |
 
 | What a decision governs | Insights |
 |---|---|
@@ -104,11 +108,11 @@ Everything in this table was run on a real Jira site, not only in tests.
 | Inheritance from a parent epic and from a blocker | Panel on the sample work items, relationships read from the Teamwork Graph and Jira links |
 | Agent verdicts, both ways | "Conflicts" on the document store item, "complies" on the cache item; panel updated after each |
 | Agent on a batch | Five items judged in one run and confirmed together |
-| Agent and rule in a workflow | Moving a card to *Selected for Development* started the agent by itself. After the conflict was confirmed, Jira refused *In Progress* with our message. With the description changed and re-checked, the same move went through. An item nobody had judged was not stopped |
+| Agent and rule in a workflow | Moving a card to *Selected for Development* started the agent by itself. After the conflict was confirmed, Jira refused *In Progress* with our message. With the work changed and re-checked, the same move went through. An item nobody had judged was not stopped |
 | JQL | `precedentStatus` and `precedentDecision` return the right items |
 | Check a plan | Three examples on the hub page, then handed to the agent |
 | Inbox capture | Decision sentence in a comment → inbox → recorded as a decision |
-| MCP | An MCP client listed the nine tools and called `check-proposal` and `get-applicable-decisions` |
+| MCP | A coding agent was asked to move shopping carts into a document database. It called `check-proposal`, recognised the conflict although no watched word matched, and wrote no code. Separately, `record-decision` recorded a decision that Rovo Search cited minutes later |
 | Graph connector | Decisions ingested; Rovo Search returns them and its overview cites them |
 | Supersede, insights | Lineage and pressure counts on the sample data |
 

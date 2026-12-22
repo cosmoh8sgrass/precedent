@@ -71,8 +71,9 @@ work or changes the decision. Coding agents ask the same question over MCP befor
 - **Check a plan before you start.** Describe a change in a sentence and see which decisions it
   runs into, before there is a ticket at all.
 - **Coding agents ask first.** The same tools are exposed over MCP. A coding agent calls
-  `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. An
-  open skill file in the repository teaches any agent when to ask.
+  `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. When no
+  watched word matches, it is told to judge the meaning itself. An open skill file in the repository
+  teaches any agent when to ask.
 - **Decisions live in the graph, and in Jira search.** A Teamwork Graph connector writes each
   decision in as a document linked to its work items, so Rovo's answer to "where is customer data
   allowed to be stored?" cites the decisions by key. In JQL, `precedentStatus = conflict` finds
@@ -190,8 +191,9 @@ context already filled in. From a decision it judges a batch of flagged work ite
 from the Jira workflow it starts by itself when a card moves, and its verdict decides whether the
 card may go further.
 
-In the demo it gives both verdicts: "conflicts" on a work item that moves session state into a
-document store, and "complies" once the description is changed. It cites decisions by key from what
+In the demo it judges three work items that all mention a watched word: two conflict, and one
+complies because it only uses the store as a cache. Later it finds a conflict by itself as a card
+moves, and answers "complies" once the work is changed. It cites decisions by key from what
 its actions return, and its first instruction is never to invent one: when nothing has been
 recorded, it says so. Everything it writes waits for a person to confirm. The three skills and nine
 actions are separate modules, so the same tools serve the agent, the MCP server and anything else
@@ -199,12 +201,17 @@ that can call a Forge action.
 
 ### Best app with Atlassian MCP
 
-The nine actions are exposed as MCP tools through `rovo:mcp`. We connected an MCP client to
-`https://mcp.atlassian.com/forge/<app-id>`, listed the tools, and called `check-proposal` with
-"store uploaded invoices in a new document database". It returned the blocking decision, its
-reasoning, and guidance that begins "STOP before implementing". `get-applicable-decisions` for a
-work item returned what it inherits, read through the Teamwork Graph, with the agent's logged
-verdict.
+The nine actions are exposed as MCP tools through `rovo:mcp`. We connected a coding agent to
+`https://mcp.atlassian.com/forge/<app-id>` and asked it to move shopping carts into a document
+database. It called `check-proposal` first. The decision in its way watches for "nosql" and
+"document store", so not one watched word matched, and the tool said so: no match is not a
+clearance, judge the plan against each statement. The agent did, answered "The plan conflicts with
+PRC-9", and wrote no code. That exchange is in the video, word for word.
+
+MCP writes too. A decision recorded with `record-decision` showed up minutes later in the panel of
+the work it governs and in Rovo's answer to a plain question.
+`get-applicable-decisions` returns what a work item inherits, read through the Teamwork Graph, with
+the verdicts already logged.
 
 The repository includes an open `SKILL.md` that teaches a coding agent the habit: call
 `check-proposal` before choosing an approach, stop when a decision blocks it, and offer to record
