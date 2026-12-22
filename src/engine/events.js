@@ -1,11 +1,11 @@
-const CHECKED_FIELDS = ['summary', 'description', 'labels', 'Component', 'components', 'Parent', 'IssueParentAssociation', 'Link', 'Epic Link'];
+const CHECKED_FIELDS = ['summary', 'description', 'labels', 'Component', 'components', 'Parent', 'IssueParentAssociation', 'Link', 'Epic Link', 'status'];
 
 const NEWBORN_MS = 15000;
 
 /**
  * Whether an "updated" event can change which decisions a work item runs into.
  *
- * Status moves, assignee changes and the like cannot. Jira also follows every "created" with an
+ * Assignee changes and the like cannot. A status move can: finished work needs no review. Jira also follows every "created" with an
  * "updated" a few milliseconds later that names no checked field; the created run already
  * checks the item, and letting both run would split one warning into two comments. A real edit
  * made in those first seconds does name its field, so it is still checked.

@@ -12,7 +12,11 @@ test('an edit to what gets checked is checked, even seconds after the work item 
 });
 
 test('an edit to something else is not checked', () => {
-  assert.equal(updateMatters([{ field: 'status' }, { field: 'assignee' }], older, now), false);
+  assert.equal(updateMatters([{ field: 'priority' }, { field: 'assignee' }], older, now), false);
+});
+
+test('a status move is checked, because finished work needs no review', () => {
+  assert.equal(updateMatters([{ field: 'status' }], older, now), true);
 });
 
 test('the empty update that trails every new work item is not checked', () => {

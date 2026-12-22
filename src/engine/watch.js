@@ -30,7 +30,9 @@ function guardOf(decision) {
   if (guards.has(decision)) return guards.get(decision);
   const families = new Map();
   const watch = (written) => {
-    for (const family of familiesOf(written)) if (!families.has(family)) families.set(family, written);
+    const named = familiesOf(written);
+    // The narrowest name explains a family best: "nosql" stands for four of them, "document store" for one.
+    for (const family of named) if (!families.has(family) || familiesOf(families.get(family)).length > named.length) families.set(family, written);
   };
   const kept = [];
   const keptWords = new Set();
@@ -141,8 +143,12 @@ export function reasonFor(decision, term) {
   const family = familyWatched(guard, term);
   if (!family) return null;
   const like = guard.families.get(family);
-  return sameThing(like, term) ? 'an alternative that was turned down' : `${family} like ${like}`;
+  if (sameThing(like, term)) return 'an alternative that was turned down';
+  return isKind(like, family) ? `counts as ${like}` : `${family} like ${like}`;
 }
+
+/** Whether a watch term names the kind itself ("nosql", "document store") and not one example of it ("mongodb"). */
+const isKind = (term, family) => familiesOf(term).length > 1 || tokenize(family).slice(0, -1).some((word) => tokenize(term).includes(word));
 
 /** Terms as a person should read them: “clickhouse” (a data warehouse like snowflake). */
 export const describeTerms = (decision, terms) =>

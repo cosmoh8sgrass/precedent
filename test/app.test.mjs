@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addIssue, announced, calls, comments, context, roundsDuring } from './support/forge.mjs';
 
-const { resolver, onIssueEvent, checkProposal, recordDecision } = await import('../src/index.js');
+const { resolver, onIssueEvent, dailySweep, checkProposal, recordDecision } = await import('../src/index.js');
 
 const call = async (name, payload = {}, extension = {}) => {
   const answer = await resolver[name]({ payload, context: { ...context, extension } });
@@ -46,6 +46,27 @@ test('new work that mentions a watch term is flagged and commented on once', asy
   assert.equal(comments.filter((c) => c.issue === '102').length, 1);
   assert.equal((await panel(102, 'PAY-3')).tally.flagged, 1);
   assert.equal(fakeForge.properties.get('102').status, 'review');
+});
+
+test('finishing the work takes the flag away, and reopening it brings the flag back', async () => {
+  const move = async (status) => {
+    addIssue({ id: 110, key: 'PAY-10', summary: 'Keep wish lists in a document store', status });
+    await onIssueEvent({ eventType: 'avi:jira:updated:issue', issue: { id: '110', key: 'PAY-10' }, changelog: { items: [{ field: 'status' }] } }, {});
+    return (await panel(110, 'PAY-10')).tally.flagged;
+  };
+  assert.equal(await move('new'), 1);
+  assert.equal(await move('done'), 0);
+  assert.equal(fakeForge.properties.get('110').status, 'none');
+  assert.equal(await move('new'), 1);
+});
+
+test('the daily run clears flags on finished work that no event was seen for', async () => {
+  addIssue({ id: 111, key: 'PAY-11', summary: 'Keep reviews in a document store' });
+  await onIssueEvent({ eventType: 'avi:jira:created:issue', issue: { id: '111', key: 'PAY-11' } }, {});
+  addIssue({ id: 111, key: 'PAY-11', summary: 'Keep reviews in a document store', status: 'done' });
+  assert.equal(fakeForge.properties.get('111').status, 'review');
+  await dailySweep();
+  assert.equal(fakeForge.properties.get('111').status, 'none');
 });
 
 test('a verdict replaces the flag, and an open panel is told', async () => {

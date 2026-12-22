@@ -31,8 +31,10 @@ const STATE_ORDER = { conflict: 0, flagged: 1, applies: 2, acknowledged: 3, clea
  * signal holds the mentions that may go against a decision, leaving the ones that move away from
  * what it rules out and so raise nothing.
  *
- * staleFlags lists the decisions whose automatic flag no longer has a watch term behind it,
- * because the work item was edited since.
+ * Finished work raises nothing: asking for a review of it helps nobody. A verdict stays.
+ *
+ * staleFlags lists the decisions whose automatic flag no longer has anything behind it, because
+ * the work item was edited or finished since.
  */
 export function assess({ issue, active, viaByDecision, checks }) {
   const reading = readText(issue.summary, issue.description);
@@ -44,11 +46,13 @@ export function assess({ issue, active, viaByDecision, checks }) {
     ).map((r) => [r.id, r])
   );
 
+  const finished = issue.statusCategory === 'done';
   const items = [];
   const staleFlags = [];
   let suggestions = 0;
   for (const decision of active) {
-    const { terms: signal, leaving } = signalOf(decision, reading);
+    const { terms, leaving } = signalOf(decision, reading);
+    const signal = finished ? [] : terms;
     const via = [...(viaByDecision.get(decision.id) || [])];
     const anchored = via.length > 0;
     const check = checks[decision.id] || null;

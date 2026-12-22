@@ -1,4 +1,5 @@
 import * as repo from './db/repo.js';
+import { clearFinishedWork } from './backlog.js';
 import { ensureSchema } from './db/schema.js';
 import { clearStaleFlags, evaluateIssue, persistFlags } from './engine/applicability.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
@@ -148,11 +149,15 @@ export async function onLifecycle(event, context) {
   report('lifecycle', { event: event?.eventType || 'unknown', schema: 'ready' });
 }
 
-/** Daily: keep the copies held in the Teamwork Graph and on work items in step with the source of truth. */
+/**
+ * Daily: drop flags on work that was finished without an event reaching us, then bring the copies
+ * held in the Teamwork Graph and on work items in step with the source of truth.
+ */
 export async function dailySweep() {
   await ensureSchema();
+  const finished = await clearFinishedWork();
   const [graph, statuses] = await Promise.all([syncAll(), publishAllStatuses()]);
-  report('daily-sweep', { ...graph, statuses });
+  report('daily-sweep', { ...graph, statuses, finished });
 }
 
 /** Badge on the collapsed work item panel, so a conflict is visible without opening anything. */

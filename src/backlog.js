@@ -61,6 +61,17 @@ export async function flagOpenWork(decision, actor) {
   return { found, flagged: fresh.length };
 }
 
+/** Takes the automatic flags off work that is done. Returns how many work items had one. */
+export async function clearFinishedWork() {
+  const done = await searchIssues('statusCategory = Done AND precedentStatus in (review, conflict)', { asUser: false, max: 100 });
+  const flags = (await repo.checksForIssues(done.map((issue) => issue.id))).filter((check) => check.verdict === 'flagged');
+  await repo.deleteFlags(flags);
+  const cleared = [...new Set(flags.map((flag) => String(flag.issueId)))];
+  // Without a check left, nothing else would write their status again.
+  await publishStatus(cleared);
+  return cleared.length;
+}
+
 const NOTHING_FOUND = { found: [], flagged: 0 };
 
 /**

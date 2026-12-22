@@ -70,3 +70,8 @@ test('a new decision is compared with the ones it may contradict or repeat', () 
   assert.deepEqual(kinds({ title: 'No document store', statement: 'We do not use MongoDB.' }), []);
   assert.deepEqual(kinds({ title: 'Office plants are watered on Monday', statement: 'By whoever is first.' }), []);
 });
+
+test('a reason names the closest watch term', () => {
+  const decision = { title: 'One relational database', statement: 'One relational database holds everything.', watchTerms: ['nosql', 'document store'], alternatives: [] };
+  assert.deepEqual(describeTerms(decision, ['MongoDB', 'document database']), ['"MongoDB" (counts as document store)', '"document database" (counts as document store)']);
+});
