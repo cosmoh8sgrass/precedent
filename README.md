@@ -13,6 +13,16 @@ ask the same question over MCP before they write code.
 
 Built on Forge for Codegeist 2026: *Build with context. Ship with confidence.*
 
+**Start here**
+
+| To see | Go to |
+| --- | --- |
+| The app working in Jira, in under 4 minutes | [the video](https://youtu.be/cweTb-Kl_Ao) |
+| It running on your own Jira site, with a sample | [Try it](#try-it) |
+| How it was built and what we learned | [the Devpost page](https://devpost.com/software/precedent-2tdhvq) |
+| What ran on a real site, and what did not | [What we have seen working](#what-we-have-seen-working) |
+| How good the automatic flag is, with numbers | [How good the flag is](#how-good-the-flag-is) |
+
 ![A work item flagged against a recorded decision, with the agent's verdict](docs/screenshots/item-conflict.jpg)
 
 *A work item proposes a NoSQL document store. The panel shows the decision it goes against and why
