@@ -22,78 +22,40 @@ Best Agents, Best app with Atlassian MCP, Best apps with Teamwork Graph integrat
 
 ### Inspiration
 
-Every team has had this meeting twice. Someone proposes a second database, a third checkout step,
-or sending customer data to a new region. Half the room remembers that this was settled a year ago.
-Nobody remembers where, or why. The decision lived in a comment thread, and comment threads are
-where decisions go to be forgotten.
+Your team ruled out a second database a year ago. The reason is in a comment on a closed ticket. Today
+someone, or some coding agent, opens a ticket to add one, and nobody notices.
 
-AI agents make this worse. An agent can plan, write tickets and write code faster than anyone can
-review them, and it has no idea what your team ruled out. It will rebuild the thing you decided not
-to build, with confidence.
-
-Atlassian already holds the work and how it is related. The missing piece of context is "we have
-been here before". Precedent adds it.
+Jira knows the work and how it is related. It does not know what was already decided.
 
 ### What it does
 
-Precedent is a decision memory for Jira software teams, and the guardrail that comes with it. It
-finds the decisions your team already made in old comment threads, and records new ones once, on
-an epic or a space, for every work item underneath to inherit through the Teamwork Graph. From
-then on, work that goes against a decision is flagged as it is written, a Rovo agent says whether
-it really conflicts, and with one workflow rule Jira refuses to start it until someone changes the
-work or changes the decision. Coding agents ask the same question over MCP before they write code.
+Precedent gives Jira that memory, and makes it count:
 
-- **It finds what you already decided.** Point it at a space and it reads the descriptions and
-  comments of existing work for decision language ("we decided", "going with"). New comments are
-  read as they arrive. Matches wait in an inbox with the title, scope and date filled in. Nothing
-  is recorded until a person confirms it.
-- **And what was decided somewhere else.** Paste meeting notes, a Confluence page or a chat, or open
-  the decision records kept in your repository. It picks out each decision with its reason. The text
-  is read in your browser, and only what you record is saved.
-- **Record a decision once.** What was decided, why, what was rejected, who decided, and when to
-  look at it again. Each decision gets a key (PRC-12) and *watch terms*: the words that would show
-  up in work that goes against it.
-- **Decisions inherit through the Teamwork Graph.** Record a decision on an epic and it applies to
-  every work item under it. Record it on a blocker and it applies to the work it blocks. The panel
-  on each work item lists the decisions that govern it and the relationship each one arrived
-  through.
-- **Work is flagged in both directions.** A new work item that mentions a watch term is flagged
-  within seconds and gets one comment linking the decision. Record a decision today and the open
-  work that already mentions its terms is flagged too; the form shows how much there is while you
-  type. The flag is a plain rule, not a model, so it is fast and can always say why it fired.
-- **It knows other names for the same thing.** A decision that watches for "document store" also
-  flags a "document database", or a product of that kind by name. Options you rejected are watched
-  without being asked. Work that moves *away* from the ruled-out thing is left alone.
-- **Two decisions never quietly disagree.** While you write a decision, Precedent says which earlier
-  one it contradicts or repeats, and offers to replace that one instead.
-- **A Rovo agent gives the verdict.** A watch term is a hint, not proof. The agent reads the work
-  item and the decision, says whether they really conflict, explains the original reasoning, and
-  offers the two ways out: change the work, or supersede the decision. It can judge a batch of
-  flagged items in one run. A person confirms before a verdict is logged, and a flag that turns
-  out fine is cleared.
-- **A miss teaches it.** When the agent finds a conflict that no watched word gave away, it offers to
-  teach the decision the words that would have. Each one is first tried on work that exists, and
-  refused when work that follows the decision says it too, or when more than ten open work items do. The next
-  ticket like it is flagged by itself.
-- **The agent works from the workflow.** Put it on a Jira transition and it checks a card by itself
-  as the card moves.
-- **Jira stops the conflict.** Our workflow rule, "No open conflict with a recorded decision",
-  refuses the transition while a confirmed conflict is open and says which panel to look at. A
-  flag nobody has judged never blocks anyone.
-- **Check a plan before you start.** Describe a change in a sentence. The decisions it runs into
-  appear while you type, before there is a ticket at all, and the agent will judge it.
-- **Coding agents ask first.** The same tools are exposed over MCP. A coding agent calls
-  `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. When no
-  watched word matches, it is told to judge the meaning itself. An open skill file in the repository
-  teaches any agent when to ask.
-- **Decisions live in the graph, and in Jira search.** A Teamwork Graph connector writes each
-  decision in as a document linked to its work items, so Rovo's answer to "where is customer data
-  allowed to be stored?" cites the decisions by key. In JQL, `precedentStatus = conflict` finds
-  every open conflict.
-- **Decisions change, with history.** Superseding a decision keeps the old one and shows the
-  lineage, and each decision draws a map of the work it governs. Insights shows which decisions new
-  work keeps colliding with (they are either unknown to the team or no longer right) and how many
-  plans agents checked before starting.
+1. It finds decisions in old comments. A person confirms each one.
+2. New work that mentions what was ruled out is flagged within seconds, with the reason.
+3. A Rovo agent reads both and says whether they really conflict.
+4. With one workflow rule, Jira refuses to start work with a confirmed conflict until the work or the
+   decision changes.
+5. Coding agents ask the same question over MCP before they write code.
+
+Record a decision once, on an epic, and everything under it inherits it through the Teamwork Graph. When
+the agent finds a conflict the flag missed, it teaches the flag the words.
+
+- **A rule looks, a model judges, a person decides.** The flag is a plain rule: it is fast and always says
+  why it fired. The agent gives the verdict and the two ways out: change the work, or replace the
+  decision. A flag nobody has judged never blocks anyone.
+- **It works in both directions.** New work is flagged as it is written. Record a decision today, and open
+  work that already mentions its terms is flagged too.
+- **It knows other names for the same thing.** A decision that watches for "document store" also flags
+  MongoDB. Work that moves *away* from what was ruled out is left alone.
+- **It learns.** New words are tried on existing work first. They are refused if work that follows the
+  decision uses them, or if more than ten open work items do.
+- **Decisions stay consistent.** While you write one, Precedent names the earlier decision it contradicts
+  and offers to replace it. The old one stays as history.
+- **Decisions from anywhere.** Paste meeting notes, a page or a chat. The text is read in your browser, and
+  only what you record is saved.
+- **Useful outside the app.** `precedentStatus = conflict` works in any Jira filter. Once an admin connects
+  the graph connector, Rovo answers questions from your decisions and cites them.
 
 ### How we built it
 
@@ -153,7 +115,7 @@ Precedent is a Forge app with no external services.
 - A team does not start from an empty page. On our test site one look through 24 existing work items
   queued five decisions nobody had recorded.
 - We measured the flag instead of guessing. On the 80 cases the rules were never tuned on, it now
-  catches 58% of real conflicts (up from 33%), flags 42% of look-alikes (down from 67%) and none of
+  catches 58% of real conflicts (up from 33%), flags 42% of look-alikes (down from 71%) and none of
   the unrelated work. What it misses is what the agent is for, and what the agent finds teaches the flag. `npm run eval` repeats the test.
 - The first flag needs no AI and no configuration: install, load the sample scenario, open a work
   item.
@@ -200,6 +162,13 @@ Built on Forge for Codegeist 2026. Everything shown is the app running in Jira; 
 _Thumbnail: `submission/cover.png`. Gallery, in this order, from `docs/screenshots/`: item-conflict, refused,
 learns, inherited, plan-agent, notes, contradiction, coding-agent, search-overview, reach, insights._
 
+## Try it out links
+
+- https://github.com/cosmoh8sgrass/precedent
+- The install link from step 1 of the testing instructions below.
+
+_App ID, if the form asks: `da4192a5-dc2d-414c-bf1b-1081ff07d1a9`._
+
 ## Built with
 
 forge, jira, rovo, teamwork-graph, mcp, forge-sql, forge-realtime, preact, javascript, node.js
@@ -225,7 +194,9 @@ call Forge LLMs; the only AI is the site's own Rovo.
 
 ### Best Agents
 
-The Precedent agent is the reviewer every team wishes had perfect memory. It has three skills:
+Move a card in Jira and the Precedent agent checks it by itself. Once a person confirms its verdict, that
+verdict decides whether the card may go further. When it finds a conflict the automatic flag missed, it
+teaches the flag the words. It has three skills:
 
 - **Precedent check**: read a work item or a plan, find the decisions that bear on it, judge each
   one, log the verdict where the team will see it.
@@ -235,8 +206,8 @@ The Precedent agent is the reviewer every team wishes had perfect memory. It has
   new work, and recommend which to re-confirm and which to supersede.
 
 It also makes the cheap part smarter. A conflict it finds by meaning, which the watch terms missed,
-becomes new watch terms once a person agrees, and every new term is tried on real work first so that
-it does not raise false alarms. The model is needed once; after that the words do it, on every ticket that uses them.
+becomes new watch terms once a person agrees, and every new term is first tried on work
+you can see, so it raises fewer false alarms. The model is needed once; after that the words do it, on every ticket that uses them.
 
 It meets people in three places. From the work item panel and the plan check it opens with the
 context already filled in. From a decision it judges a batch of flagged work items in one run. And
@@ -254,11 +225,11 @@ that can call a Forge action.
 ### Best app with Atlassian MCP
 
 The ten actions are exposed as MCP tools through `rovo:mcp`. We connected a coding agent to
-`https://mcp.atlassian.com/forge/<app-id>` and asked it to move shopping carts into a document
-database. It called `check-proposal` first. The decision in its way watches for "nosql" and
-"document store", so not one watched word matched, and the tool said so: no match is not a
-clearance, judge the plan against each statement. The agent did, answered "The plan conflicts with
-PRC-9", and wrote no code. That exchange is in the video, word for word.
+`https://mcp.atlassian.com/forge/da4192a5-dc2d-414c-bf1b-1081ff07d1a9` and asked it to move shopping
+carts into a document database. It called `check-proposal` first, got back the decision in its way,
+answered "The plan conflicts with PRC-9", and wrote no code. That exchange is in the video. When no
+watched word matches a plan, the tool says that this is not a clearance and hands over every decision in
+force, with its reason, to be judged by meaning.
 
 MCP writes too. A decision recorded with `record-decision` showed up minutes later in the panel of
 the work it governs and in Rovo's answer to a plain question.
@@ -275,7 +246,7 @@ Precedent uses the graph in both directions.
 
 - **Reads**: relationships from the graph API decide which decisions a work item inherits
   (parents, blockers, linked items) and which work a decision reaches.
-- **Writes**: a `graph:connector` ingests each decision as a document associated with its work
+- **Writes**: once an admin connects it (one click, no keys), a `graph:connector` ingests each decision as a document associated with its work
   items. Rovo Search returns them under a "Precedent" source, and Rovo's overview answers
   questions from them and cites the decision keys.
 
@@ -291,23 +262,30 @@ Rovo must be enabled on the site for the agent. Everything else works without it
 2. In Jira open **Apps → Precedent**. Choose **Allow access** when asked. The first open takes a
    little longer, while the app sets up its tables.
 3. On the **Setup** tab pick any space and choose **Create sample scenario**. It takes about ten
-   seconds and creates eight decisions, one epic and six work items.
+   seconds and creates eight decisions (six in force, one proposed, one already replaced), one epic and six work
+   items.
 4. Setup then shows four links. Follow them in order:
-   - "Move checkout session state into a NoSQL document store": the panel on the right shows the
-     decision it runs into, and Precedent has left a comment. Choose **Check with Precedent** and
-     confirm the agent's verdict. The panel changes to "Conflict".
+   - "Move checkout session state into a NoSQL document store": Precedent has left a comment. In the
+     right-hand column, click **Precedent** to open the panel. It shows the decision and why it was made.
+     Choose **Check with Precedent**, wait for the verdict in the chat, then choose **Confirm selected**.
+     The panel changes to "Conflict". (No Rovo on your site? Choose **It conflicts** instead.)
    - "Cache delivery estimates in a key-value store": same watch term, no real conflict. The agent
      says it complies and the flag clears.
    - "Add a progress stepper to checkout": it inherits a decision from its parent epic.
    - "Let returning customers pay with a saved card": it inherits a decision from the work item
      that blocks it. A decision made in its comments is waiting in the **Inbox**.
-5. Create any work item whose summary mentions "graph database". Within a few seconds it has a
-   comment from Precedent and a flag in its panel.
-6. In **Apps → Precedent** open **Check a plan** and try an example, then look at **Insights**.
-7. Open **Inbox**. Paste "We decided to add a multi-step wizard to checkout, because the page is long."
+5. See it learn. Under the epic "Checkout v2: one-page checkout", add a child work item "Show delivery and
+   payment on separate tabs". It is not flagged. Open its Precedent panel, choose **Ask Precedent**, and
+   confirm the verdict. When the agent offers new watch terms, say yes. Now add "Move gift options to a
+   separate tab" under the same epic: it is flagged by itself.
+6. In the same space, create any work item whose summary mentions "graph database". Within a few seconds it
+   has a comment from Precedent and a flag in its panel.
+7. In **Apps → Precedent** open **Check a plan** and try an example, then look at **Insights**.
+8. Open **Inbox**. Paste "We decided to add a multi-step wizard to checkout, because the page is long."
    and choose **Record**: it warns that an earlier decision says the opposite. Then pick a space with
-   some history and choose **Look through past work**.
-8. Search Jira for `precedentStatus in (conflict, review)`.
+   some history and choose **Look through past work**. (An empty site has nothing to find; see 0:23 in the
+   video.)
+9. Search Jira for `precedentStatus in (conflict, review)`.
 
 Optional, for an admin (all are described on the Setup tab):
 
@@ -317,5 +295,5 @@ Optional, for an admin (all are described on the Setup tab):
 - Teamwork Graph connector: Atlassian Administration → Apps → Sites → your site → Connected apps →
   Precedent → Connections → Connect, then **Sync now** on the Setup tab. Search Jira for
   "relational database" and filter to the Precedent source.
-- MCP: same place → enable the tools, then add `https://mcp.atlassian.com/forge/<app-id>` to an
+- MCP: same place → enable the tools, then add `https://mcp.atlassian.com/forge/da4192a5-dc2d-414c-bf1b-1081ff07d1a9` to an
   MCP client.

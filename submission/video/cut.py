@@ -120,8 +120,8 @@ SCENES = [
      'say': 'Or ask before there is a ticket. Describe the plan, and the answer is there while you type.'},
 
     {'card': 'coder', 'steps': 4, 'hold': 12.8, 'pace': 2.6,
-     'captions': [(0, 'Coding agents ask before they write code.'), (5.3, 'Not one watched word matched.'), (7.9, 'It saw the conflict anyway, and stopped.')],
-     'say': 'Coding agents ask the same question over MCP, before they write any code. Here, not one watched word matched. It saw the conflict anyway, and stopped.'},
+     'captions': [(0, 'Coding agents ask before they write code.'), (5.3, 'A decision stands in the way.'), (7.9, 'So it stopped, and wrote no code.')],
+     'say': 'Coding agents ask the same question over MCP, before they write any code. This one found the decision in its way, and stopped.'},
 
     {'clip': 'search', 'cut': [(2.1, 8.6, 1.1), (8.6, 12.6, 5), (12.6, 16, 1.3)],
      'views': [(0, .42, .42, 1.2), ('more', .4, .52, 1.32), ('filter-.2', .5, .42, 1.12)],

@@ -29,7 +29,7 @@ before".
 
 | | |
 |---|---|
-| **Finds decisions you already made** | Point it at a space and it reads the descriptions and comments of existing work for decision language ("we decided", "going with"). New comments are read as they arrive. Matches wait in an inbox, and nothing is recorded until a person confirms it. |
+| **Finds decisions you already made** | Point it at a space and it reads the descriptions and comments of existing work for decision language ("we decided", "we're going with"). New comments are read as they arrive. Matches wait in an inbox, and nothing is recorded until a person confirms it. |
 | **And the ones made elsewhere** | Paste meeting notes, a Confluence page or a chat, or open the decision records kept in your repository. Title, reason, rejected options and status are filled in from the text. It is read in your browser, and only what you record is saved. |
 | **Decisions inherit through the graph** | A decision recorded on an epic applies to every work item under it. One recorded on a blocker applies to the work it blocks. The panel on each work item lists the decisions that govern it and the relationship each one arrived through. |
 | **Work is flagged both ways** | Each decision carries watch terms. New work that mentions one is flagged within seconds, with one comment that links the decision. Record a decision today and the open work that already mentions its terms is flagged too; the form shows how much there is while you type. |
@@ -80,24 +80,28 @@ Rovo must be enabled on the site for the agent. Everything else works without it
    a small checkout rebuild: eight decisions, and an epic with six work items, four of which
    mention something a decision watches for.
 4. Follow the four links it shows:
-   - the session store item: flagged, with a comment. Choose **Check with Precedent** for the verdict.
+   - the session store item: flagged, with a comment. Click **Precedent** in the right-hand column to open the panel, then
+     choose **Check with Precedent** for the verdict and **Confirm selected** in the chat.
    - the delivery estimates item: trips the same watch term and complies. The agent clears it.
    - the progress stepper item: inherits a decision from its parent epic.
    - the saved cards item: inherits a decision from the item that blocks it, and a decision made
      in its comments is waiting in the **Inbox**.
-5. Create any work item whose summary mentions "graph database". Within a few seconds it has a
+5. See it learn: under the sample epic, add "Show delivery and payment on separate tabs". It is not
+   flagged. Choose **Ask Precedent** on its panel, confirm the verdict, and say yes to the words the agent
+   offers. Then add "Move gift options to a separate tab": it is flagged by itself.
+6. In the same space, create any work item whose summary mentions "graph database". Within a few seconds it has a
    comment from Precedent and a flag in its panel.
-6. Open **Check a plan** and try one of the three examples.
-7. Open **Inbox**, pick a space with some history and choose **Look through past work** to see the
+7. Open **Check a plan** and try one of the three examples.
+8. Open **Inbox**, pick a space with some history and choose **Look through past work** to see the
    decisions your team already made.
-8. Search Jira for `precedentStatus in (conflict, review)`.
+9. Search Jira for `precedentStatus in (conflict, review)`.
 
 Three optional extras need an admin. All are described on the Setup tab.
 
 | Optional | Where | What it adds |
 |---|---|---|
 | Connect the graph connector | Atlassian Administration → Apps → Sites → your site → Connected apps → Precedent → Connections → Connect | Decisions appear in Rovo Search and Rovo answers |
-| Expose the MCP tools | Same place → Precedent → enable tools | Coding agents can connect to `https://mcp.atlassian.com/forge/<app-id>` |
+| Expose the MCP tools | Same place → Precedent → enable tools | Coding agents can connect to `https://mcp.atlassian.com/forge/da4192a5-dc2d-414c-bf1b-1081ff07d1a9` |
 | Put Precedent in a workflow | Space settings → Workflows → edit → **Add agent** on an early transition and **Add rule** on the one that starts the work | The agent checks cards as they move, and a confirmed conflict cannot be started |
 
 ## Installation
@@ -125,7 +129,7 @@ Everything in this table was run on a real Jira site, not only in tests.
 | JQL | `precedentStatus` and `precedentDecision` return the right items |
 | Check a plan | Three examples on the hub page, then handed to the agent |
 | Inbox capture | Decision sentence in a comment → inbox → recorded as a decision |
-| MCP | A coding agent was asked to move shopping carts into a document database. It called `check-proposal`, recognised the conflict although no watched word matched, and wrote no code. Separately, `record-decision` recorded a decision that Rovo Search cited minutes later |
+| MCP | A coding agent was asked to move shopping carts into a document database. It called `check-proposal`, recognised the conflict, and wrote no code. Separately, `record-decision` recorded a decision that Rovo Search cited minutes later |
 | Graph connector | Decisions ingested; Rovo Search returns them and its overview cites them |
 | Supersede, insights | Lineage and pressure counts on the sample data |
 
@@ -216,7 +220,7 @@ conflict can stop work.
 against one, some that only sound like it, and some that have nothing to do with it. The rules were
 tuned on one half. The other half was held back, and it is the honest number.
 
-| | Watch terms only | Now, tuned half | Now, held-back half |
+| | Watch terms only, all 160 | Now, tuned half | Now, held-back half |
 |---|---|---|---|
 | Real conflicts flagged | 33% | 92% | **58%** |
 | Look-alikes flagged for review | 67% | 29% | **42%** |
