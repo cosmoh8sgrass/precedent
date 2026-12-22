@@ -351,12 +351,15 @@ export async function clearSampleData() {
   return { removed: ids.length };
 }
 
-/** Spaces the current user can create work in, the most recently active first: that is the one they usually mean. */
+/** Spaces the current user can create work in. The ones they looked at lately come first, as in Jira's own pickers. */
 export async function listWritableProjects() {
-  const response = await api.asUser().requestJira(route`/rest/api/3/project/search?action=create&maxResults=50&orderBy=-lastIssueUpdatedTime`, {
-    headers: { Accept: 'application/json' },
-  });
-  if (!response.ok) return [];
-  const data = await response.json();
-  return (data.values || []).map((p) => ({ id: String(p.id), key: p.key, name: p.name, type: p.projectTypeKey }));
+  const get = async (path) => {
+    const response = await api.asUser().requestJira(path, { headers: { Accept: 'application/json' } });
+    return response.ok ? response.json() : null;
+  };
+  const [page, recent] = await Promise.all([get(route`/rest/api/3/project/search?action=create&maxResults=50&orderBy=name`), get(route`/rest/api/3/project/recent`)]);
+  const projects = (page?.values || []).map((p) => ({ id: String(p.id), key: p.key, name: p.name, type: p.projectTypeKey }));
+  const seen = (recent || []).map((p) => String(p.id));
+  const place = (project) => (seen.includes(project.id) ? seen.indexOf(project.id) : seen.length);
+  return projects.sort((x, y) => place(x) - place(y));
 }
