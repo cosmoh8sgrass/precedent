@@ -49,9 +49,15 @@ SCENES = [
      'captions': [(0, 'Two really conflict. One is only a cache, so it complies.'), ('review-.6', 'Nothing is logged until a person confirms.')],
      'say': 'Two of them really conflict. One is only a cache, so it complies. And nothing is logged until a person confirms it.'},
 
-    {'clip': 'after', 'cut': [(2.2, 6.4, 1.35)],
-     'views': [(0, .5, .5, 1.05), ('start+.3', .42, .56, 1.35)],
-     'captions': [(0, 'Now everyone knows.')]},
+    {'clip': 'names', 'cut': [(4.4, 13.8, 1.05)],
+     'views': [(0, .3, .22, 1.35), ('open-.8', .82, .7, 1.75)],
+     'captions': [(0, 'A new story. Nobody listed these words.'), ('reason+.3', 'A document database is a document store, so it is flagged.')],
+     'say': "It also knows what things are. Nobody listed 'document database'. This new story was flagged anyway, seconds after it was written."},
+
+    {'clip': 'after', 'cut': [(3.2, 12.8, 1.5)],
+     'views': [(0, .5, .5, 1.05), ('scroll+.4', .37, .58, 1.7)],
+     'captions': [(0, 'Each decision has a page...'), ('scroll+.6', '...that draws the work it governs.')],
+     'say': 'And each decision draws the work it governs.'},
 
     {'clip': 'auto', 'cut': [(1.9, 9.8, 1.15), (9.8, 20.6, 6), (20.6, 23.6, 1.2)],
      'views': [(0, .85, .74, 1.55), ('move-.6', .8, .36, 1.4), ('moved+1.6', .3, .72, 1.45)],
@@ -88,6 +94,16 @@ SCENES = [
      'captions': [(0, 'Decisions follow the work through the Teamwork Graph.'), ('shown', 'From the epic above it, and from the item that blocks it.')],
      'say': 'Decisions follow the work through the Teamwork Graph: from the epic above it, and from the item that blocks it.'},
 
+    {'clip': 'notes', 'cut': [(4.6, 13.2, 1.1), (13.2, 18.4, .95)],
+     'views': [(0, .5, .74, 1.25), ('pasted+1', .5, .62, 1.25), ('record', .5, .5, 1.22)],
+     'captions': [(0, 'Decided in a meeting? Paste the notes.'), ('pasted+.3', 'Two decisions, picked out of the conversation.'), ('opposite+.4', 'One says the opposite of a decision you already have.')],
+     'say': 'Decisions get made in meetings, too. Paste the notes, and Precedent picks out what was decided. This one says the opposite of an earlier decision, so it tells you before you save.'},
+
+    {'clip': 'plan', 'cut': [(4.2, 14.2, 1.2)],
+     'views': [(0, .5, .5, 1.22)],
+     'captions': [(0, 'Or ask before there is a ticket.'), ('typed-1', 'The answer is there while you type.')],
+     'say': 'Or ask before there is a ticket. Describe the plan, and the answer is there while you type.'},
+
     {'card': 'coder', 'steps': 4, 'hold': 12.8, 'pace': 2.6,
      'captions': [(0, 'Coding agents ask before they write code.'), (5.3, 'Not one watched word matched.'), (7.9, 'It saw the conflict anyway, and stopped.')],
      'say': 'Coding agents ask the same question over MCP, before they write any code. Here, not one watched word matched. It saw the conflict anyway, and stopped.'},
@@ -97,10 +113,10 @@ SCENES = [
      'captions': [(0, 'Every decision is written back to the graph.'), ('more', 'So Rovo answers from your decisions, and cites them.')],
      'say': 'Every decision is written back to the graph. So when anyone asks Rovo, it answers from your decisions, and cites them.'},
 
-    {'clip': 'insights', 'cut': [(1.8, 9.4, 1.1)],
-     'views': [(0, .5, .52, 1.12), ('start+3', .5, .74, 1.24)],
-     'captions': [(0, 'See which decisions new work keeps running into.')],
-     'say': 'Leads see which decisions new work keeps running into, here or in any Jira filter.'},
+    {'clip': 'insights', 'cut': [(3.8, 8.8, 1.15), (8.8, 12.6, 2.4), (12.6, 15.7, 1.1)],
+     'views': [(0, .5, .5, 1.22), ('pressure', .42, .6, 1.3), ('flags-1.2', .5, .56, 1.2)],
+     'captions': [(0, 'See how often agents asked first...'), ('pressure', '...and which decisions new work keeps running into.')],
+     'say': 'Leads see how often agents asked first, and which decisions new work keeps running into.'},
 
     {'clip': 'jql', 'cut': [(4.6, 8.6, 1.25)],
      'views': [(0, .33, .3, 1.55)],

@@ -52,7 +52,11 @@ before".
 |---|---|
 | ![Jira's message: this work conflicts with a recorded decision](docs/screenshots/refused.jpg) | ![A coding agent finds the conflict and writes no code](docs/screenshots/coding-agent.jpg) |
 
-| Check a plan, then ask the agent | Rovo answering from decisions in the graph |
+| Decisions picked out of meeting notes | The new one contradicts an old one |
+|---|---|
+| ![Two decisions found in pasted meeting notes](docs/screenshots/notes.jpg) | ![A warning that an earlier decision may say the opposite](docs/screenshots/contradiction.jpg) |
+
+| No watched word matched; the agent still sees the conflict | Rovo answering from decisions in the graph |
 |---|---|
 | ![Check a plan page with the agent's verdict](docs/screenshots/plan-agent.jpg) | ![Rovo Search overview citing three Precedent decisions](docs/screenshots/search-overview.jpg) |
 
@@ -217,7 +221,20 @@ every decision in force and tells the agent to judge the meaning.
 
 ### How fast it is
 
-SPEED_TABLE
+Measured on a real Jira site before and after the last round of work, with the same data.
+
+| | Before | Now |
+|---|---|---|
+| Come back to Precedent | 4.6 s until the list shows | at once, then refreshed behind it in about 1 s |
+| Open a decision from the list | 5.1 s | at once; it is read when you point at its row |
+| Open the panel on a work item | 2.1 s | about 1 s |
+| Give a verdict | after 10 waits in a row | 6 ms; it is saved behind the screen, and undone if saving fails |
+| Record a decision | 20 waits in a row | 7 |
+
+How: the page draws from what the browser last read and corrects itself, the backend asks for
+everything it can side by side and writes in batches, and Forge Realtime tells open pages when
+something changed, so nothing polls. The page itself is 64 KB, compressed. The first call after
+a quiet spell is slower (2 to 4 s), because Forge starts the function from cold.
 
 ## Coding agents
 

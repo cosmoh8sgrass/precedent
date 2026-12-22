@@ -47,6 +47,9 @@ work or changes the decision. Coding agents ask the same question over MCP befor
   comments of existing work for decision language ("we decided", "going with"). New comments are
   read as they arrive. Matches wait in an inbox with the title, scope and date filled in. Nothing
   is recorded until a person confirms it.
+- **And what was decided somewhere else.** Paste meeting notes, a Confluence page or a chat, or open
+  the decision records kept in your repository. It picks out each decision with its reason. The text
+  is read in your browser, and only what you record is saved.
 - **Record a decision once.** What was decided, why, what was rejected, who decided, and when to
   look at it again. Each decision gets a key (PRC-12) and *watch terms*: the words that would show
   up in work that goes against it.
@@ -57,7 +60,12 @@ work or changes the decision. Coding agents ask the same question over MCP befor
 - **Work is flagged in both directions.** A new work item that mentions a watch term is flagged
   within seconds and gets one comment linking the decision. Record a decision today and the open
   work that already mentions its terms is flagged too; the form shows how much there is while you
-  type. The flag is a plain rule, not a model, so it is fast and predictable.
+  type. The flag is a plain rule, not a model, so it is fast and can always say why it fired.
+- **It knows other names for the same thing.** A decision that watches for "document store" also
+  flags a "document database", or a product of that kind by name. Options you rejected are watched
+  without being asked. Work that moves *away* from the ruled-out thing is left alone.
+- **Two decisions never quietly disagree.** While you write a decision, Precedent says which earlier
+  one it contradicts or repeats, and offers to replace that one instead.
 - **A Rovo agent gives the verdict.** A watch term is a hint, not proof. The agent reads the work
   item and the decision, says whether they really conflict, explains the original reasoning, and
   offers the two ways out: change the work, or supersede the decision. It can judge a batch of
@@ -68,8 +76,8 @@ work or changes the decision. Coding agents ask the same question over MCP befor
 - **Jira stops the conflict.** Our workflow rule, "No open conflict with a recorded decision",
   refuses the transition while a confirmed conflict is open and says which panel to look at. A
   flag nobody has judged never blocks anyone.
-- **Check a plan before you start.** Describe a change in a sentence and see which decisions it
-  runs into, before there is a ticket at all.
+- **Check a plan before you start.** Describe a change in a sentence. The decisions it runs into
+  appear while you type, before there is a ticket at all, and the agent will judge it.
 - **Coding agents ask first.** The same tools are exposed over MCP. A coding agent calls
   `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. When no
   watched word matches, it is told to judge the meaning itself. An open skill file in the repository
@@ -79,14 +87,15 @@ work or changes the decision. Coding agents ask the same question over MCP befor
   allowed to be stored?" cites the decisions by key. In JQL, `precedentStatus = conflict` finds
   every open conflict.
 - **Decisions change, with history.** Superseding a decision keeps the old one and shows the
-  lineage. Insights shows which decisions new work keeps colliding with: those are either unknown
-  to the team or no longer right.
+  lineage, and each decision draws a map of the work it governs. Insights shows which decisions new
+  work keeps colliding with (they are either unknown to the team or no longer right) and how many
+  plans agents checked before starting.
 
 ### How we built it
 
 Precedent is a Forge app with no external services.
 
-- **Jira modules** (Custom UI, React): a global page with the decision log, plan check, inbox,
+- **Jira modules** (Custom UI, Preact): a global page with the decision log, plan check, inbox,
   insights and setup, and a work item panel with a live status lozenge.
 - **Applicability engine**: for a work item it collects everything that can hand a decision down
   (the item, three levels of parents, blockers, linked items, labels, components, its space) and
@@ -103,6 +112,10 @@ Precedent is a Forge app with no external services.
   reads the same property in a Jira expression, so Jira itself holds the line without waiting on
   our code.
 - **MCP**: a `rovo:mcp` module exposes the same nine actions as tools.
+- **Speed**: pages draw at once from what the browser last read and then correct themselves, the
+  backend reads side by side and writes in batches, and Forge Realtime tells open pages when
+  something changed. Opening a decision went from 5.1 seconds to instant, coming back to the hub from
+  4.6 seconds to instant.
 - **Forge SQL** for decisions, anchors, checks, the inbox and the activity log. Product and
   scheduled triggers for flagging, detection and graph sync.
 
@@ -122,6 +135,9 @@ Precedent is a Forge app with no external services.
 - An agent that reads Jira on someone's behalf must not show them work they cannot see. Actions
   run as the signed-in user, and where there is no user token they check that person's browse
   permission first.
+- Words are a poor stand-in for meaning. Our first flag caught only a third of the conflicts in our
+  own test set, and two thirds of the look-alikes. So we wrote 160 test cases, tuned the rules on one
+  half and kept the other half back to get an honest number.
 - The graph connector rejected our first documents twice, once for a lower-case category and once
   for a missing scope. Both only showed up on a real site.
 
@@ -132,6 +148,9 @@ Precedent is a Forge app with no external services.
   agent checks again, and the card goes through.
 - A team does not start from an empty page. On our test site one look through 24 existing work items
   queued five decisions nobody had recorded.
+- We measured the flag instead of guessing. On the 80 cases the rules were never tuned on, it now
+  catches 58% of real conflicts (up from 33%), flags 42% of look-alikes (down from 67%) and none of
+  the unrelated work. What it misses is what the agent is for. `npm run eval` repeats the test.
 - The first flag needs no AI and no configuration: install, load the sample scenario, open a work
   item.
 - Every decision shown on a work item says *why* it applies: "inherited from parent PAY-12",
@@ -150,7 +169,9 @@ cheaply and predictably. The model decides *what it means*. A person decides *wh
 
 - Decisions that inherit from goals. The code path exists; we have not proven it on a real site,
   so we do not claim it.
-- Decisions captured from Confluence pages and meeting notes.
+- Reading decisions straight from Confluence. Today you paste the page, because reading it for you
+  needs a wider permission than we wanted to ask for.
+- Raising the 58%. The test set is in the repository, so every change to the rules has a number to beat.
 
 ## Video
 
@@ -173,11 +194,11 @@ Built on Forge for Codegeist 2026. Everything shown is the app running in Jira; 
 ## Images
 
 _Thumbnail: `submission/cover.png`. Gallery, in this order, from `docs/screenshots/`: item-conflict, refused,
-inherited, plan-agent, coding-agent, search-overview, reach, insights._
+inherited, plan-agent, notes, contradiction, coding-agent, search-overview, reach, insights._
 
 ## Built with
 
-forge, jira, rovo, teamwork-graph, mcp, forge-sql, react, javascript, node.js
+forge, jira, rovo, teamwork-graph, mcp, forge-sql, forge-realtime, preact, javascript, node.js
 
 ## How it meets the technology requirement
 
@@ -191,7 +212,7 @@ Precedent is built entirely on Forge and integrates with Jira, Rovo and the Team
 - Rovo: `rovo:agent`, three `rovo:skill` modules, nine `action` modules, and a `rovo:mcp` module.
 - Teamwork Graph: the Teamwork Graph API for relationships, and a `graph:connector` module that
   writes decisions into the graph.
-- Storage and compute: Forge SQL, Forge KVS, Forge functions (Node.js 24).
+- Storage and compute: Forge SQL, Forge KVS, Forge Realtime, Forge functions (Node.js 24).
 
 It has no external egress and no remote backend, and is eligible for Runs on Atlassian. It does not
 call Forge LLMs; the only AI is the site's own Rovo.
@@ -275,7 +296,9 @@ Rovo must be enabled on the site for the agent. Everything else works without it
 5. Create any work item whose summary mentions "graph database". Within a few seconds it has a
    comment from Precedent and a flag in its panel.
 6. In **Apps → Precedent** open **Check a plan** and try an example, then look at **Insights**.
-7. Open **Inbox**, pick a space with some history and choose **Look through past work**.
+7. Open **Inbox**. Paste "We decided to add a multi-step wizard to checkout, because the page is long."
+   and choose **Record**: it warns that an earlier decision says the opposite. Then pick a space with
+   some history and choose **Look through past work**.
 8. Search Jira for `precedentStatus in (conflict, review)`.
 
 Optional, for an admin (all are described on the Setup tab):
