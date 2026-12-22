@@ -10,7 +10,7 @@ const EXAMPLES = [
 
 const idOf = (key) => Number(String(key).split('-').pop());
 
-function Verdict({ result }) {
+function Verdict({ result, canAsk }) {
   if (result.likelyConflicts) {
     return (
       <Banner tone="warning" icon="warning" title={`${result.likelyConflicts} recorded decision${result.likelyConflicts > 1 ? 's' : ''} may stand in the way`}>
@@ -20,13 +20,13 @@ function Verdict({ result }) {
   }
   if (result.decisions.length) {
     return (
-      <Banner tone="info" icon="lineage" title="Nothing rules this out, and these decisions are related">
-        Follow them as you build.
+      <Banner tone="info" icon="lineage" title="No watched word matched, but these decisions are related">
+        A plan can go against a decision in other words. Read them{canAsk ? ', or ask the agent to judge the plan,' : ''} before you start.
       </Banner>
     );
   }
   return (
-    <Banner tone="success" icon="check" title="No recorded decision covers this">
+    <Banner tone="success" icon="check" title="No recorded decision looks related to this">
       If the plan involves a choice the team will want to remember, record it once it is made.
     </Banner>
   );
@@ -115,7 +115,7 @@ export default function Check({ go, canAsk }) {
 
       {result ? (
         <div className="check-result" aria-live="polite">
-          <Verdict result={result} />
+          <Verdict result={result} canAsk={canAsk} />
           {result.decisions.length ? (
             <ul className="rows">
               {result.decisions.map((decision) => (
