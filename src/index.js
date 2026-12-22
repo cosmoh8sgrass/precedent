@@ -10,5 +10,6 @@ export {
   recordDecision,
   supersede,
   logCheck,
+  addWatchTerms,
   listForReview,
 } from './actions.js';

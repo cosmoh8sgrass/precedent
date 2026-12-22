@@ -32,6 +32,8 @@ function describeEvent(event, nameOf) {
       return `Flagged on ${d.issueKey} for mentioning ${(d.terms || []).map((t) => `“${t}”`).join(', ')}`;
     case 'swept':
       return `Open work was checked and ${d.flagged} item${d.flagged === 1 ? '' : 's'} flagged`;
+    case 'taught':
+      return `${who} added ${d.terms.map((t) => `“${t}”`).join(', ')} to the watch terms${d.from ? `, learned from ${d.from}` : ''}`;
     case 'checked':
       return `${who} marked ${d.issueKey} as ${d.verdict}`;
     default:
@@ -102,12 +104,15 @@ function Reach({ decision, reach, standing }) {
 }
 
 /** What the flags so far say about the choice of words. */
-function WatchRecord({ checks, watched, onStop, onAdd }) {
-  const { noisy, missed } = watchRecord(checks);
+function WatchRecord({ decision, checks, events, canAsk, onStop, onAdd }) {
+  const { noisy, missed: unseen } = watchRecord(checks);
+  const learnedFrom = events.filter((e) => e.type === 'taught').map((e) => e.detail.from);
+  const missed = unseen.filter((key) => !learnedFrom.includes(key));
+  const teach = `${missed.slice(0, 3).join(', ')} went against ${decision.key}, but no watch term gave that away. Read ${missed.length > 1 ? 'them' : 'it'}, suggest short phrases that would have, and add the ones I agree to.`;
   // Names that came in through a family were never typed, so there is nothing to take off the list.
   return (
     <>
-      {noisy.filter(({ term }) => watched.includes(term)).map(({ term, cleared }) => (
+      {noisy.filter(({ term }) => decision.watchTerms.includes(term)).map(({ term, cleared }) => (
         <div className="watch-note" key={term}>
           “{term}” was flagged {cleared} times and never went against this.{' '}
           <button type="button" className="text-link" onClick={() => onStop(term)}>
@@ -124,8 +129,8 @@ function WatchRecord({ checks, watched, onStop, onAdd }) {
             </span>
           ))}{' '}
           went against this without a watched word.{' '}
-          <button type="button" className="text-link" onClick={onAdd}>
-            Add a word
+          <button type="button" className="text-link" onClick={canAsk ? () => askAgent(teach) : onAdd}>
+            {canAsk ? 'Teach it the words' : 'Add a word'}
           </button>
         </div>
       ) : null}
@@ -421,7 +426,7 @@ export default function Decision({ hub, id, go, canAsk }) {
               <p className="muted">None. Add some so new work that goes against this decision gets flagged.</p>
             )}
             <AlsoWatched decision={decision} />
-            {superseded ? null : <WatchRecord checks={checks} watched={decision.watchTerms} onStop={stopWatching} onAdd={() => go(`/decision/${id}/edit`)} />}
+            {superseded ? null : <WatchRecord decision={decision} checks={checks} events={events} canAsk={canAsk} onStop={stopWatching} onAdd={() => go(`/decision/${id}/edit`)} />}
           </section>
 
           <Lineage lineage={lineage} current={decision} go={go} />

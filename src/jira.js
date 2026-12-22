@@ -129,17 +129,19 @@ export async function searchIssues(jql, { asUser = true, max = 25, fields = 'sum
     body: JSON.stringify({ jql, maxResults: max, fields: fields.split(',') }),
   });
   const data = await readJson(response, 'Searching issues');
-  return (data.issues || []).map((issue) => ({
-    id: String(issue.id),
-    key: issue.key,
-    summary: issue.fields?.summary || '',
-    status: issue.fields?.status?.name || '',
-    statusCategory: issue.fields?.status?.statusCategory?.key || '',
-    type: issue.fields?.issuetype?.name || '',
-    projectKey: issue.fields?.project?.key || '',
-    description: adfToText(issue.fields?.description),
-  }));
+  return (data.issues || []).map(toRow);
 }
+
+const toRow = (issue) => ({
+  id: String(issue.id),
+  key: issue.key,
+  summary: issue.fields?.summary || '',
+  status: issue.fields?.status?.name || '',
+  statusCategory: issue.fields?.status?.statusCategory?.key || '',
+  type: issue.fields?.issuetype?.name || '',
+  projectKey: issue.fields?.project?.key || '',
+  description: adfToText(issue.fields?.description),
+});
 
 const toComment = (c) => ({
   id: String(c.id),
@@ -182,11 +184,11 @@ export async function searchDiscussions(jql, { asUser = true, max = 50 } = {}) {
 const BULK_FETCH_MAX = 100;
 
 /**
- * Of the given work item ids, the ones the current person can open, as a Set of ids.
- * Jira leaves out what they may not see and what no longer exists. A search for
- * "issue in (...)" would not do: it fails outright on the first id that is gone.
+ * The work items with the given ids, without the ones the reader may not see and the ones that no
+ * longer exist. A search for "issue in (...)" would not do: it fails outright on the first id that
+ * is gone.
  */
-export async function visibleIssueIds(ids, { asUser = true } = {}) {
+export async function getIssues(ids, { asUser = true, fields = 'summary,description' } = {}) {
   const batches = [];
   for (let start = 0; start < ids.length; start += BULK_FETCH_MAX) batches.push(ids.slice(start, start + BULK_FETCH_MAX));
   const found = await Promise.all(
@@ -194,14 +196,17 @@ export async function visibleIssueIds(ids, { asUser = true } = {}) {
       const response = await client(asUser).requestJira(route`/rest/api/3/issue/bulkfetch`, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ issueIdsOrKeys: batch, fields: ['summary'] }),
+        body: JSON.stringify({ issueIdsOrKeys: batch, fields: fields.split(',') }),
       });
-      const data = await readJson(response, 'Checking which issues are visible');
-      return (data?.issues || []).map((issue) => String(issue.id));
+      const data = await readJson(response, 'Reading issues');
+      return (data?.issues || []).map(toRow);
     })
   );
-  return new Set(found.flat());
+  return found.flat();
 }
+
+/** Of the given work item ids, the ones the current person can open, as a Set of ids. */
+export const visibleIssueIds = async (ids) => new Set((await getIssues(ids, { fields: 'summary' })).map((issue) => issue.id));
 
 /** The person using the app right now. Asking is also what triggers Forge's consent prompt. */
 export async function whoAmI() {

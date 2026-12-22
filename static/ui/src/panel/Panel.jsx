@@ -70,6 +70,18 @@ function Item({ item, issue, canAsk, onCheck }) {
               , which this decision watches for.
             </p>
           ) : null}
+          {canAsk && state === 'conflict' && !signal.length ? (
+            <p className="p-signal">
+              No watched word gave this away.{' '}
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => askAgent(`${issue.key} goes against ${decision.key}, but no watch term gave it away. Suggest short phrases from ${issue.key} that would have, and add the ones I agree to.`)}
+              >
+                Teach {decision.key} to catch the next one
+              </button>
+            </p>
+          ) : null}
           {leaving.length && state === 'applies' ? (
             <p className="p-signal">
               Not flagged: it mentions {leaving.map((term) => `“${term}”`).join(', ')}, but to move away from {leaving.length > 1 ? 'them' : 'it'}.

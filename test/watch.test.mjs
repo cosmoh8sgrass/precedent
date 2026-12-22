@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { alsoWatched, describeTerms, readText, signalOf, stillWatches } from '../src/engine/watch.js';
 import { relatedDecisions } from '../src/engine/related.js';
+import { tryTerms } from '../src/engine/terms.js';
 
 const decision = (rest) => ({ id: 1, key: 'PRC-1', title: '', statement: '', rationale: '', watchTerms: [], alternatives: [], tags: [], anchors: [], ...rest });
 const runsInto = (d, title, body = '') => signalOf(d, readText(title, body));
@@ -74,4 +75,16 @@ test('a new decision is compared with the ones it may contradict or repeat', () 
 test('a reason names the closest watch term', () => {
   const decision = { title: 'One relational database', statement: 'One relational database holds everything.', watchTerms: ['nosql', 'document store'], alternatives: [] };
   assert.deepEqual(describeTerms(decision, ['MongoDB', 'document database']), ['"MongoDB" (counts as document store)', '"document database" (counts as document store)']);
+});
+
+test('a new watch term is refused when it would raise more noise than it is worth', () => {
+  const rule = decision({ title: 'Checkout is a single page', statement: 'Checkout is a single page.', watchTerms: ['wizard'] });
+  const work = (count, summary) => Array.from({ length: count }, (_, i) => ({ key: `PAY-${i}`, summary, description: '' }));
+  const verdict = (term, work_) => tryTerms(rule, [term], work_)[0].refused;
+  assert.equal(verdict('second screen', { open: work(3, 'Add a second screen for gifts') }), null);
+  assert.match(verdict('delivery', { open: work(11, 'Show the delivery date') }), /11 open work items/);
+  assert.match(verdict('Wizard', {}), /already/);
+  assert.match(verdict('checkout page', {}), /asks for/);
+  // Work that is flagged today gains nothing and loses nothing from one more word.
+  assert.equal(verdict('gift', { open: work(11, 'Add a gift wizard') }), null);
 });

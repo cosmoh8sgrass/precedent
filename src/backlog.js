@@ -20,11 +20,12 @@ const DISCUSSIONS_MAX = 100;
 const FOUND_MAX = 200;
 
 /** Open work the current person can see that mentions one of a decision's watch terms. */
-export async function openWorkMentioning(decision) {
+export async function openWorkMentioning(decision, { withText = false } = {}) {
   const jql = openWorkJql(decision);
   if (!jql) return [];
   const issues = await searchIssues(jql, { asUser: true, max: OPEN_WORK_MAX, fields: 'summary,description,status,issuetype,project' });
-  return openWorkHits(issues, decision).map(({ description, ...issue }) => issue);
+  const hits = openWorkHits(issues, decision);
+  return withText ? hits : hits.map(({ description, ...issue }) => issue);
 }
 
 /**

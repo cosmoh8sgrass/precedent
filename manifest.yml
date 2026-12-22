@@ -129,6 +129,7 @@ modules:
         - record-decision
         - supersede-decision
         - log-precedent-check
+        - add-watch-terms
         - list-decisions-for-review
       skills:
         - precedent-check
@@ -145,6 +146,7 @@ modules:
           - check-proposal
           - get-decision
           - log-precedent-check
+          - add-watch-terms
     - key: decision-capture
       source:
         dir: skills/decision-capture
@@ -177,6 +179,7 @@ modules:
         - record-decision
         - supersede-decision
         - log-precedent-check
+        - add-watch-terms
         - list-decisions-for-review
 
   action:
@@ -376,6 +379,28 @@ modules:
           required: true
           description: One or two sentences explaining the verdict, quoting the part of the work item that matters.
 
+    - key: add-watch-terms
+      name: Teach a decision new watch terms
+      function: fn-add-watch-terms
+      actionVerb: UPDATE
+      description: Add watch terms to a decision so future work that goes against it is flagged automatically. Use after a conflict that no watch term gave away, once the user agrees. Every term is first tried on existing work, and refused if it would raise false alarms.
+      inputs:
+        decisionKey:
+          title: Decision key
+          type: string
+          required: true
+          description: The decision key, such as PRC-12.
+        watchTerms:
+          title: Watch terms
+          type: string
+          required: true
+          description: Comma-separated words or short phrases, exactly as work items write them ("registration fields, no skip link"). Two to four at a time.
+        learnedFrom:
+          title: Learned from
+          type: string
+          required: false
+          description: The key of the work item whose conflict was missed, such as PAY-142. Each term must appear in it.
+
     - key: list-decisions-for-review
       name: List decisions that need review
       function: fn-review
@@ -419,6 +444,8 @@ modules:
       handler: index.supersede
     - key: fn-log-check
       handler: index.logCheck
+    - key: fn-add-watch-terms
+      handler: index.addWatchTerms
     - key: fn-review
       handler: index.listForReview
 

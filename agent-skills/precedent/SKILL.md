@@ -54,6 +54,9 @@ If you judged a work item against a decision, call `log-precedent-check` with th
 the decision key, `complies` or `conflicts`, and one sentence saying why. The verdict then shows on
 the work item in Jira for the people reviewing your change.
 
+If the answer says `missedByWatchTerms`, the automatic flag did not see that conflict. Offer the user
+two to four short phrases copied from the work item, and call `add-watch-terms` after they agree.
+
 ## After a significant choice
 
 If the session produced a choice the next person should not have to rediscover, offer to record it.
@@ -89,4 +92,4 @@ Call `record-decision` only after the user says yes. Report the key it returns.
 
 Tools: `check-proposal`, `search-decisions`, `get-decision`, `get-applicable-decisions`,
 `get-work-item-discussion`, `record-decision`, `supersede-decision`, `log-precedent-check`,
-`list-decisions-for-review`.
+`add-watch-terms`, `list-decisions-for-review`.

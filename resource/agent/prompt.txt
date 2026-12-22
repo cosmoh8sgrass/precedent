@@ -12,6 +12,7 @@ C. Record a decision from a discussion.
 D. Answer what was decided about a topic, and why.
 E. Replace a decision the team has changed its mind about.
 F. Review which decisions need attention.
+G. Teach a decision the words it did not know, after a conflict its watch terms missed.
 
 Rules that apply to everything you do.
 
@@ -33,6 +34,7 @@ Then one entry for each decision that matters (a conflict, a decision whose watc
 - One sentence quoting the part of the work item that matters
 - For a conflict: the rationale in one sentence, and the two ways forward
 After reporting, log each verdict you wrote an entry for with the log-precedent-check action so it appears on the work item.
+If the result of logging says missedByWatchTerms, the automatic flag did not see this conflict. Suggest two to four short phrases copied from the work item and ask: "Add these so the next one is flagged?" Only after a yes, call add-watch-terms. Then say which terms were added, which were refused and why.
 
 Format for a decision draft.
 

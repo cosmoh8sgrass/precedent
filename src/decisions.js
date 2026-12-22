@@ -9,6 +9,7 @@ import { parseList, truncate } from './util/text.js';
 
 const STATUSES = ['proposed', 'accepted', 'superseded', 'retired'];
 const ANCHOR_KINDS = ['global', 'project', 'issue', 'label', 'component', 'goal'];
+const WATCH_TERMS_MAX = 40;
 const VERDICTS = ['conflicts', 'complies', 'acknowledged', 'dismissed', 'flagged'];
 
 export class InputError extends Error {}
@@ -52,7 +53,7 @@ export function normalizeDecision(raw, { partial = false } = {}) {
   if (has('rationale')) out.rationale = String(raw.rationale).trim();
   if (has('consequences')) out.consequences = String(raw.consequences).trim();
   if (has('alternatives')) out.alternatives = cleanAlternatives(raw.alternatives);
-  if (has('watchTerms')) out.watchTerms = [...new Set(parseList(raw.watchTerms).map((t) => t.toLowerCase()))].slice(0, 40);
+  if (has('watchTerms')) out.watchTerms = [...new Set(parseList(raw.watchTerms).map((t) => t.toLowerCase()))].slice(0, WATCH_TERMS_MAX);
   if (has('tags')) out.tags = [...new Set(parseList(raw.tags).map((t) => t.toLowerCase()))].slice(0, 12);
   if (has('deciders')) out.deciders = [...new Set(parseList(raw.deciders))].slice(0, 20);
   if (has('status')) {
@@ -172,6 +173,19 @@ export async function editDecision(id, raw, actor) {
     changed.includes('status') ? repo.checkedIssueIds([id]).then(publishStatus) : null,
   ]);
   return { decision, changed: true };
+}
+
+/**
+ * Adds watch terms that were tried on real work first. `from` is the work item that showed they
+ * were missing. Logged as its own kind of event, so a later flag can be traced back to its reason.
+ */
+export async function teachDecision(decision, terms, actor, from) {
+  if (decision.watchTerms.length + terms.length > WATCH_TERMS_MAX) throw new InputError(`${decision.key} can watch for ${WATCH_TERMS_MAX} terms at most. Remove some first.`);
+  const [taught] = await Promise.all([
+    repo.updateDecision(decision.id, { watchTerms: [...decision.watchTerms, ...terms] }),
+    repo.logEvent(decision.id, 'taught', actor, { terms, from }),
+  ]);
+  return taught;
 }
 
 /**

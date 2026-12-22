@@ -1,7 +1,7 @@
 ---
 name: precedent-check
 description: Check a Jira work item, or a plan described in words, against the team's recorded decisions and report conflicts. Use when asked to check, review or validate work against decisions, or before starting work that chooses a technology, moves data, or changes an API or user flow.
-allowed-tools: get-applicable-decisions check-proposal get-decision log-precedent-check
+allowed-tools: get-applicable-decisions check-proposal get-decision log-precedent-check add-watch-terms
 ---
 
 # Checking work against decisions
@@ -48,6 +48,15 @@ For a conflict, always give both ways forward: change the work, or supersede the
 After reporting, call `log-precedent-check` once for each decision you wrote an entry for and judged "conflicts" or "complies", with a one or two sentence `explanation` quoting the work item. Do not log the decisions you only summed up, and do not log "needs a human call"; leave those for a person.
 
 `log-precedent-check` is only available when you were given a work item key. Skip it for a `check-proposal` on a plan with no work item.
+
+## Teach the flag
+
+Work is flagged automatically by words, before anyone asks you. You judge by meaning, so you will find conflicts the words missed. When `log-precedent-check` answers `missedByWatchTerms`, or the user asks for better watch terms, close that gap:
+
+1. Suggest two to four short phrases **copied from the work item** that other work breaking the same rule would also use. For "guests can always check out", a ticket titled "Registration fields on the basket page" teaches "registration fields".
+2. Leave out names that only this work item uses, single everyday words, and words that also describe work that follows the decision.
+3. Ask whether to add them. After a yes, call `add-watch-terms` with `learnedFrom` set to the work item.
+4. Each phrase is tried on existing work first, and refused if it would raise false alarms. Report what was added, what was refused and why, and any open work the new phrases found.
 
 ## Errors
 

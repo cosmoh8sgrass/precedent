@@ -93,6 +93,12 @@ function movesAway(text, { start, end }, guard) {
   return false;
 }
 
+/** Whether words are what the decision asks for, so that finding them says nothing against a work item. */
+export function asksFor(decision, words) {
+  const { kept, keptWords } = guardOf(decision);
+  return kept.some((name) => sameThing(name, words)) || tokenize(words).every((word) => keptWords.has(word));
+}
+
 /** A text prepared once and then compared with every decision. The title says what the work is; the body also describes how things are today. */
 export function readText(title, body) {
   return [title || '', body || ''].map((text) => ({ text, concepts: conceptsIn(text) }));

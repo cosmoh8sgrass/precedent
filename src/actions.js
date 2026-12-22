@@ -1,14 +1,16 @@
-import { afterSave } from './backlog.js';
+import { afterSave, openWorkMentioning } from './backlog.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
-import { ACTIVE_STATUSES } from './engine/pressure.js';
+import { ACTIVE_STATUSES, standingChecks } from './engine/pressure.js';
 import { assessProposal } from './engine/proposal.js';
 import { relatedDecisions } from './engine/related.js';
 import { findDecisions } from './engine/search.js';
-import { describeTerms } from './engine/watch.js';
-import { canBrowse, getComments, getIssue, whoAmI } from './jira.js';
-import { InputError, createDecision, decisionDetail, recordCheck, resolveScope, supersedeDecision } from './decisions.js';
+import { tryTerms } from './engine/terms.js';
+import { describeTerms, readText, signalOf } from './engine/watch.js';
+import { canBrowse, getComments, getIssue, getIssues, whoAmI } from './jira.js';
+import { HUB_CHANNEL, announce, issueChannel } from './live.js';
+import { InputError, createDecision, decisionDetail, normalizeDecision, recordCheck, resolveScope, supersedeDecision, teachDecision } from './decisions.js';
 import { truncate } from './util/text.js';
 import { decisionUrl, getSettings, getSite, issueUrl, rememberSite } from './site.js';
 import { callerOf } from './util/caller.js';
@@ -326,7 +328,63 @@ export async function logCheck(payload, context) {
     const access = await accessFor(actor);
     await access.check(key);
     const { decision, issue } = await recordCheck({ decisionId, reading: getIssue(key, { asUser: access.asUser }), verdict, source: callerOf(payload), explanation: payload.explanation, actor });
-    return { ok: true, logged: { workItem: issue.key, decision: decision.key, verdict }, url: decisionUrl(site, decision.id) };
+    // The flag goes by words. A conflict it did not see is the best lesson it can get.
+    const missed = verdict === 'conflicts' && !signalOf(decision, readText(issue.summary, issue.description)).terms.length;
+    return {
+      ok: true,
+      logged: { workItem: issue.key, decision: decision.key, verdict },
+      url: decisionUrl(site, decision.id),
+      ...(missed
+        ? {
+            missedByWatchTerms: true,
+            guidance: `No watch term gave this away, so the next work item like it would slip through. After your report, suggest two to four short phrases copied from ${issue.key} that other work going against ${decision.key} would also use, and ask whether to add them. If the user agrees, call add-watch-terms with learnedFrom ${issue.key}.`,
+          }
+        : {}),
+    };
+  });
+}
+
+// Enough judged work to notice a word that keeps turning up in work that is fine.
+const JUDGED_MAX = 50;
+
+/** Teaches a decision new watch terms. Each one is tried on work that exists, and refused when it would do more harm than good. */
+export async function addWatchTerms(payload, context) {
+  return guarded('add watch terms', payload, context, async ({ actor, site }) => {
+    const id = repo.parseDecisionId(payload.decisionKey);
+    if (!id) throw new InputError('Give the key of the decision, such as PRC-12.');
+    const { watchTerms: terms = [] } = normalizeDecision({ watchTerms: payload.watchTerms }, { partial: true });
+    if (!terms.length) throw new InputError('Give the words or short phrases to add, separated by commas.');
+
+    const learnedFrom = issueFrom({ issueKey: payload.learnedFrom });
+    const [decision, checks, access] = await Promise.all([repo.getDecision(id), repo.checksForDecision(id, 1000), accessFor(actor)]);
+    if (!decision) throw new InputError(`No decision ${repo.decisionKey(id)} exists.`);
+    if (!ACTIVE_STATUSES.includes(decision.status)) throw new InputError(`${decision.key} is no longer in force, so it does not watch for anything.`);
+    if (learnedFrom) await access.check(learnedFrom);
+
+    const followed = standingChecks(checks).filter((check) => ['complies', 'acknowledged'].includes(check.verdict));
+    // The answer can name the work a word was tried on, so that is read as the person asking or not at all.
+    const [missed, cleared, open] = await Promise.all([
+      learnedFrom ? getIssue(learnedFrom, { asUser: access.asUser }) : null,
+      access.asUser && followed.length ? getIssues(followed.slice(0, JUDGED_MAX).map((check) => String(check.issueId))) : [],
+      access.asUser ? openWorkMentioning({ ...decision, alternatives: [], watchTerms: terms }, { withText: true }) : [],
+    ]);
+    const tried = tryTerms(decision, terms, { missed, cleared, open });
+    const added = tried.filter((t) => !t.refused).map((t) => t.term);
+    const refused = tried.filter((t) => t.refused).map((t) => ({ term: t.term, because: t.refused }));
+    const why = refused.length ? ' Say which ones were refused and why.' : '';
+    if (!added.length) return { ok: true, added, refused, guidance: `Nothing was added.${why} Offer a narrower phrase if there is one.` };
+
+    const taught = await teachDecision(decision, added, actor, missed?.key || null);
+    const [openWork] = await Promise.all([openWorkAfter(taught, actor, access), missed ? announce(HUB_CHANNEL, issueChannel(missed.id)) : null]);
+    return {
+      ok: true,
+      decision: decision.key,
+      added,
+      refused,
+      url: decisionUrl(site, id),
+      openWorkToCheck: openWork,
+      guidance: `Confirm that ${decision.key} now also watches for the added words, and that new work using them will be flagged.${why}${openWorkGuidance(openWork, decision.key)}`,
+    };
   });
 }
 

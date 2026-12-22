@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addIssue, announced, calls, comments, context, roundsDuring } from './support/forge.mjs';
 
-const { resolver, onIssueEvent, dailySweep, checkProposal, recordDecision } = await import('../src/index.js');
+const { resolver, onIssueEvent, dailySweep, checkProposal, recordDecision, logCheck, addWatchTerms } = await import('../src/index.js');
 
 const call = async (name, payload = {}, extension = {}) => {
   const answer = await resolver[name]({ payload, context: { ...context, extension } });
@@ -107,6 +107,36 @@ test('an outside agent can record a decision and is stopped by it afterwards', a
   assert.match(checked.guidance, /^STOP/);
   await checkProposal({ proposal: 'Paint the meeting room in another colour', context: { cloudId: 'cloud' } }, {});
   assert.deepEqual((await call('insights')).plans, { total: 2, stopped: 1 });
+});
+
+test('a conflict that no watched word gave away teaches the decision new ones, after they are tried on real work', async () => {
+  const agent = { context: { cloudId: 'cloud', agentId: 'precedent' } };
+  const { decision } = await record({ title: 'Guests can always check out', statement: 'We never force a login before payment.', watchTerms: ['mandatory account'] });
+  addIssue({ id: 120, key: 'PAY-20', summary: 'Registration fields on the basket page', description: 'All fields required, no skip link.' });
+  addIssue({ id: 121, key: 'PAY-21', summary: 'Send a receipt from the basket page', description: 'Guests get one too.' });
+
+  const caught = await logCheck({ ...agent, issueKey: 'PAY-20', decisionKey: decision.key, verdict: 'conflicts', explanation: 'It forces an account.' }, {});
+  assert.equal(caught.missedByWatchTerms, true);
+  assert.match(caught.guidance, /add-watch-terms/);
+  await logCheck({ ...agent, issueKey: 'PAY-21', decisionKey: decision.key, verdict: 'complies', explanation: 'A receipt needs no account.' }, {});
+
+  const { added, refused } = await addWatchTerms({ ...agent, decisionKey: decision.key, watchTerms: 'registration fields, basket page, login wall, no skip link, guests', learnedFrom: 'PAY-20' }, {});
+  assert.deepEqual(added, ['registration fields', 'no skip link']);
+  assert.deepEqual(refused.map((r) => r.term), ['basket page', 'login wall', 'guests']);
+  assert.match(refused[0].because, /PAY-21/);
+
+  addIssue({ id: 122, key: 'PAY-22', summary: 'Two more registration fields before paying' });
+  await onIssueEvent({ eventType: 'avi:jira:created:issue', issue: { id: '122', key: 'PAY-22' } }, {});
+  assert.equal((await panel(122, 'PAY-22')).items.find((i) => i.decision.id === decision.id).state, 'flagged');
+  const { events } = await call('decisions.get', { id: decision.id });
+  assert.deepEqual(events.find((e) => e.type === 'taught').detail, { terms: added, from: 'PAY-20' });
+});
+
+test('a verdict on a conflict that was flagged asks for no new words', async () => {
+  const { decision } = await record({ title: 'No fax', watchTerms: ['fax'] });
+  addIssue({ id: 123, key: 'PAY-23', summary: 'Send receipts by fax' });
+  const caught = await logCheck({ context: { cloudId: 'cloud' }, issueKey: 'PAY-23', decisionKey: decision.key, verdict: 'conflicts', explanation: 'Fax.' }, {});
+  assert.ok(!caught.missedByWatchTerms);
 });
 
 // Every trip to the database, to Jira or to the graph costs the person waiting, unless it is made
