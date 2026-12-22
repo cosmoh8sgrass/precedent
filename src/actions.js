@@ -8,6 +8,7 @@ import { canBrowse, getComments, getIssue, whoAmI } from './jira.js';
 import { InputError, createDecision, decisionDetail, recordCheck, resolveScope, supersedeDecision } from './decisions.js';
 import { truncate } from './util/text.js';
 import { decisionUrl, getSettings, getSite, issueUrl, rememberSite } from './site.js';
+import { callerOf } from './util/caller.js';
 
 /**
  * These functions back the Rovo agent's actions and the MCP tools. They return compact JSON
@@ -249,7 +250,6 @@ export async function recordDecision(payload, context) {
       }
     }
     const { anchors, unresolved } = await resolveScope(payload.appliesTo, { asUser: access.asUser, viewer: access.viewer, fallbackIssue: sourceIssue });
-    const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
     const decision = await createDecision(
       {
         title: payload.title,
@@ -262,7 +262,7 @@ export async function recordDecision(payload, context) {
         status: payload.status === 'proposed' ? 'proposed' : 'accepted',
         reviewInDays: payload.reviewInDays,
         anchors,
-        sourceType: viaMcp ? 'mcp' : 'agent',
+        sourceType: callerOf(payload),
         sourceRef: sourceIssue?.key || null,
         sourceUrl: sourceIssue ? issueUrl(site, sourceIssue.key) : null,
       },
@@ -283,7 +283,6 @@ export async function supersede(payload, context) {
   return guarded('supersede decision', payload, context, async ({ actor, site }) => {
     const id = repo.parseDecisionId(payload.decisionKey);
     if (!id) throw new InputError('Give the key of the decision being replaced, such as PRC-12.');
-    const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
     const successor = await supersedeDecision(
       id,
       {
@@ -292,7 +291,7 @@ export async function supersede(payload, context) {
         rationale: payload.rationale,
         alternatives: payload.alternativesConsidered,
         watchTerms: payload.watchTerms,
-        sourceType: viaMcp ? 'mcp' : 'agent',
+        sourceType: callerOf(payload),
       },
       actor
     );
@@ -318,8 +317,7 @@ export async function logCheck(payload, context) {
     const access = await accessFor(actor);
     await access.check(key);
     const issue = await getIssue(key, { asUser: access.asUser });
-    const viaMcp = !payload?.context?.jira && !payload?.context?.confluence;
-    const decision = await recordCheck({ decisionId, issue, verdict, source: viaMcp ? 'mcp' : 'agent', explanation: payload.explanation, actor });
+    const decision = await recordCheck({ decisionId, issue, verdict, source: callerOf(payload), explanation: payload.explanation, actor });
     return { ok: true, logged: { workItem: issue.key, decision: decision.key, verdict }, url: decisionUrl(site, decision.id) };
   });
 }
