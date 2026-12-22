@@ -34,7 +34,7 @@ design.
 2. Read the result.
    - `likelyConflicts` is above zero: **stop**. Do not start the implementation. Read each returned
      `statement`. If your plan breaks the rule, tell the user which decision it breaks, quote the
-     statement and its rationale, and offer the two honest ways forward: change the approach to
+     statement and its recorded rationale without adding to it, and offer the two honest ways forward: change the approach to
      comply, or ask the decision's owners to supersede it. Never work around a decision quietly.
    - `likelyConflicts` is zero: no watched word matched, which is not a clearance. Read every
      statement in `decisions` and `otherDecisions` and judge your plan by meaning. If it breaks one,

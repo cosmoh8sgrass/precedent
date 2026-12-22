@@ -37,6 +37,8 @@ If the user asked about one decision, judge and report only that one. Otherwise 
 - every decision with a non-empty `watchTermsFound`, whichever way it goes, so a false alarm gets cleared,
 - every case that needs a human call.
 
+Say why a decision was made only from its `rationale`, and add nothing to it. If that is empty, say that no reason was recorded.
+
 Sum up the rest in one line, such as "Five other standing decisions apply and nothing in this work item touches them." An entry looks like this:
 
 - 🔴 **PRC-3 Personal data of EU customers stays in EU regions**: conflicts. The work item says "stream every checkout event, including email and delivery address, to the us-east warehouse". Legal decided this to avoid per-vendor transfer assessments. Either pseudonymise the events and use the EU warehouse, or ask the owners to supersede PRC-3.

@@ -110,10 +110,10 @@ test('an outside agent can record a decision and is stopped by it afterwards', a
 });
 
 test('a plan that shares no words with the decision it breaks is never waved through', async () => {
-  const { decision } = await record({ title: 'Ward screens stay silent', statement: 'No sound is played on a ward at night.', watchTerms: ['alarm tone'] });
+  const { decision } = await record({ title: 'Ward screens stay silent', statement: 'No sound is played on a ward at night.', rationale: 'Patients slept badly.', watchTerms: ['alarm tone'] });
   const checked = await checkProposal({ proposal: 'Ring a bell whenever somebody presses the call button', context: { cloudId: 'cloud' } }, {});
   assert.ok(!checked.decisions.some((d) => d.key === decision.key));
-  assert.deepEqual(checked.otherDecisions.find((d) => d.key === decision.key), { key: decision.key, title: decision.title, statement: decision.statement });
+  assert.deepEqual(checked.otherDecisions.find((d) => d.key === decision.key), { key: decision.key, title: decision.title, statement: decision.statement, rationale: 'Patients slept badly.' });
   assert.doesNotMatch(checked.guidance, /Proceed/);
   assert.match(checked.guidance, /otherDecisions/);
 });

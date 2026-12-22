@@ -210,8 +210,9 @@ export async function proposalReport({ proposal: raw, projectKey }, site) {
     likelyConflicts: found.filter((r) => r.relevance === 'likely conflict').length,
     decisions: found,
     // Words decide what is listed first, never what is left out: a plan can break a decision
-    // without sharing a word with it, and only a reader notices that.
-    otherDecisions: others.slice(0, OTHERS_MAX).map((d) => ({ key: d.key, title: d.title, statement: truncate(d.statement, 300) })),
+    // without sharing a word with it, and only a reader notices that. The reason goes along, because
+    // an agent that has to explain a conflict without it makes one up.
+    otherDecisions: others.slice(0, OTHERS_MAX).map((d) => ({ key: d.key, title: d.title, statement: truncate(d.statement, 300), rationale: truncate(d.rationale, 300) })),
     notListed: Math.max(0, others.length - OTHERS_MAX),
   };
 }
