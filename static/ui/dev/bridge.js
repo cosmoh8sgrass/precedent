@@ -104,6 +104,7 @@ const handlers = {
       lineage: { earlier, later },
       checks: checks.filter((c) => c.decisionId === decision.id).reverse(),
       events: [
+        { id: 9, decisionId: id, type: 'taught', actor: ME, detail: { terms: ['us warehouse'], from: 'TD-44' }, createdAt: iso(0.01) },
         ...checks.filter((c) => c.decisionId === decision.id).map((c) => ({ id: 100 + c.id, type: c.verdict === 'flagged' ? 'flagged' : 'checked', actor: c.actor, detail: { issueKey: c.issueKey, verdict: c.verdict, terms: ['nosql', 'document store'] }, createdAt: c.createdAt })),
         { id: 1, type: 'created', actor: ME, detail: earlier.length ? { supersedes: earlier[0].key } : { source: 'sample' }, createdAt: decision.createdAt },
       ],
