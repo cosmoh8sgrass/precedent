@@ -30,16 +30,19 @@ before".
 | | |
 |---|---|
 | **Finds decisions you already made** | Point it at a space and it reads the descriptions and comments of existing work for decision language ("we decided", "going with"). New comments are read as they arrive. Matches wait in an inbox, and nothing is recorded until a person confirms it. |
+| **And the ones made elsewhere** | Paste meeting notes, a Confluence page or a chat, or open the decision records kept in your repository. Title, reason, rejected options and status are filled in from the text. It is read in your browser, and only what you record is saved. |
 | **Decisions inherit through the graph** | A decision recorded on an epic applies to every work item under it. One recorded on a blocker applies to the work it blocks. The panel on each work item lists the decisions that govern it and the relationship each one arrived through. |
 | **Work is flagged both ways** | Each decision carries watch terms. New work that mentions one is flagged within seconds, with one comment that links the decision. Record a decision today and the open work that already mentions its terms is flagged too; the form shows how much there is while you type. |
+| **It knows other names for the same thing** | A decision that watches for "document store" also flags work that says MongoDB or DynamoDB, and an option you rejected is watched without being asked. "Move off MongoDB" is not flagged: it does what the decision wants. The panel says which word raised the flag and why. |
+| **Two decisions never quietly disagree** | While you write a decision, Precedent says which recorded one it contradicts or repeats, and offers to replace that one with what you typed. |
 | **A Rovo agent gives the verdict** | A watch term is a hint, not proof. The agent reads the work item and the decision, says whether they really conflict, and offers the two ways out: change the work, or supersede the decision. It judges up to five items in one go, and a person confirms before a verdict is logged. |
 | **The agent works from the workflow** | Put the Precedent agent on a Jira transition and it checks a card by itself as the card moves. |
 | **Jira stops the conflict** | A workflow rule, "No open conflict with a recorded decision", refuses the transition while a confirmed conflict is open. A flag nobody has judged yet never blocks anyone. |
-| **Check a plan before you start** | Describe a change in a sentence. Precedent shows the decisions it runs into, and the agent will judge it. |
-| **Coding agents ask first** | The same tools are an MCP server. A coding agent calls `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. When no watched word matches it is told to judge the meaning itself, not that it is clear to go. |
+| **Check a plan before you start** | Describe a change in a sentence. The decisions it runs into appear while you type, and the agent will judge it. |
+| **Coding agents ask first** | The same tools are an MCP server. A coding agent calls `check-proposal` before it picks a datastore and is told to stop if the team ruled it out. Insights counts how many plans agents checked, and how many ran into a decision before any work started. When no watched word matches it is told to judge the meaning itself, not that it is clear to go. |
 | **Decisions live in the Teamwork Graph** | A connector writes each decision into the graph as a document linked to its work items, so Rovo Search finds it and Rovo answers from it. |
 | **It is searchable in Jira** | `precedentStatus = conflict` and `precedentDecision = "PRC-12"` work in JQL, so filters, boards and anything else in Jira that takes JQL can use them. |
-| **Decisions change, with history** | Superseding a decision keeps the old one and shows the lineage. Insights shows which decisions new work keeps colliding with. |
+| **Decisions change, with history** | Superseding a decision keeps the old one and shows the lineage. Insights shows which decisions new work keeps colliding with, and a decision points out its own watch terms that mostly raise false alarms. |
 
 | Inherited from a parent and from a blocker | A flag the agent cleared |
 |---|---|
@@ -156,11 +159,12 @@ flowchart LR
 
 | Forge capability | Used for |
 |---|---|
-| `jira:globalPage`, `jira:issueContext` (Custom UI, React) | Decision hub and work item panel, with a status lozenge on the collapsed panel |
+| `jira:globalPage`, `jira:issueContext` (Custom UI, Preact) | Decision hub and work item panel, with a status lozenge on the collapsed panel |
 | `rovo:agent`, `rovo:skill` × 3, `action` × 9 | The Precedent agent: check, capture and review. Runs in chat, from the panel and from a workflow transition |
 | `jira:workflowValidator` | "No open conflict with a recorded decision", evaluated by Jira itself from a Jira expression |
 | `jira:entityProperty` | Publishes each work item's standing so JQL and the workflow rule can read it |
 | `rovo:mcp` | The same nine actions as tools for outside AI clients |
+| Forge Realtime | A verdict given in one place appears in every open panel and hub, without polling |
 | Teamwork Graph API | Work item hierarchy and links, to work out what a work item inherits and what a decision reaches |
 | `graph:connector` | Ingests decisions as `atlassian:document` objects associated with their work items |
 | Forge SQL, KVS | Decisions, scope anchors, checks, inbox, activity |
@@ -188,11 +192,32 @@ like it.
 
 ### Why a rule and a model
 
-The flag is a word match. It costs nothing, runs on every new work item and never surprises
-anyone. It is also wrong some of the time: a cache in a key-value store mentions the term and
-breaks no rule. So the flag only says "look at this", and the Rovo agent, when asked, reads both
-texts and gives the verdict. Rules decide when to look. The model decides what it means. A person
-confirms it, and only a confirmed conflict can stop work.
+The flag is a rule: watch terms, about sixty families of names for the same kind of thing, the
+options a decision rejected, and whether the text moves towards one of them or away from it. It
+costs nothing, runs on every new work item and can always say why it fired. It is also wrong some
+of the time: a cache in a key-value store mentions the term and breaks no rule. So the flag only
+says "look at this", and the Rovo agent, when asked, reads both texts and gives the verdict. Rules
+decide when to look. The model decides what it means. A person confirms it, and only a confirmed
+conflict can stop work.
+
+### How good the flag is
+
+`npm run eval` measures it on 160 made-up work items against made-up decisions: some that go
+against one, some that only sound like it, and some that have nothing to do with it. The rules were
+tuned on one half. The other half was held back, and it is the honest number.
+
+| | Watch terms only | Now, tuned half | Now, held-back half |
+|---|---|---|---|
+| Real conflicts flagged | 33% | 92% | **58%** |
+| Look-alikes flagged for review | 67% | 29% | **42%** |
+| Unrelated work flagged | 0% | 0% | **0%** |
+
+What the flag misses is what the agent is for: when no word matches, `check-proposal` hands over
+every decision in force and tells the agent to judge the meaning.
+
+### How fast it is
+
+SPEED_TABLE
 
 ## Coding agents
 
@@ -206,7 +231,8 @@ writes code, and stops when one blocks it.
 npm install
 npm --prefix static/ui install
 npm --prefix static/ui run build      # Custom UI bundle
-npm test                              # unit tests for matching, inheritance and detection
+npm test                              # tests: matching, inheritance, detection, and the resolvers against a real SQL engine
+npm run eval                          # how often the flag is right
 forge deploy -e development
 forge install -e development
 ```

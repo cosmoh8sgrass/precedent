@@ -77,7 +77,7 @@ function Item({ item, issue, canAsk, onCheck }) {
           ) : null}
           {check?.explanation && check.source !== 'rule' ? (
             <p className="p-verdict">
-              <strong>{check.source === 'agent' ? 'Precedent agent' : check.source === 'mcp' ? 'Coding agent' : 'Reviewer'}:</strong> {check.explanation}
+              <strong>{check.source === 'agent' ? 'Precedent agent' : check.source === 'mcp' ? 'Coding agent' : 'A person'}:</strong> {check.explanation}
             </p>
           ) : null}
           {decision.status === 'proposed' ? (
@@ -109,10 +109,10 @@ function Item({ item, issue, canAsk, onCheck }) {
             {canAsk && (state === 'flagged' || state === 'conflict') ? <span>Or decide:</span> : null}
             {state === 'flagged' ? (
               <>
-                <Button kind="subtle" onClick={() => act('complies', 'Reviewed by a person: this work follows the decision.')}>
+                <Button kind="subtle" onClick={() => act('complies', 'This work follows the decision.')}>
                   It complies
                 </Button>
-                <Button kind="subtle" onClick={() => act('conflicts', 'Reviewed by a person: this work goes against the decision.')}>
+                <Button kind="subtle" onClick={() => act('conflicts', 'This work goes against the decision.')}>
                   It conflicts
                 </Button>
               </>

@@ -2,7 +2,8 @@
 //
 // cases.json holds four made-up teams with 24 decisions and 160 work items, written without
 // knowledge of how the matching works. Half of the items ("tune") were looked at while the matching
-// was improved. The other half ("heldout") was only ever counted, so its numbers are the honest ones.
+// was improved. The other half ("heldout") was only counted, so its numbers are the honest ones. One
+// of its items was printed once by mistake; nothing was changed because of it.
 import { readFileSync } from 'node:fs';
 import { assess } from '../src/engine/assess.js';
 

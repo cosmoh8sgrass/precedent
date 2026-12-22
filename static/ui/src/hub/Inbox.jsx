@@ -148,7 +148,6 @@ export default function Inbox({ hub, go, canAsk }) {
   const { data, error, loading, reload } = useResolver('inbox.list');
   const nameOf = usePeople(data ? data.candidates.map((c) => c.author) : []);
 
-  if (loading) return <Skeleton rows={3} className="skeleton-cards" />;
   if (error) return <Banner tone="danger" icon="warning" title="Could not load the inbox" action={<Button onClick={reload}>Retry</Button>}>{error}</Banner>;
 
   async function dismiss(candidate) {
@@ -173,7 +172,9 @@ export default function Inbox({ hub, go, canAsk }) {
       <LookBack />
       <FromNotes decisions={hub.list.decisions} go={go} />
 
-      {data.candidates.length ? (
+      {loading ? (
+        <Skeleton rows={2} className="skeleton-cards" />
+      ) : data.candidates.length ? (
         <ul className="cards">
           {data.candidates.map((candidate) => (
             <li className="card candidate" key={candidate.id}>

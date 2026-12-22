@@ -8,13 +8,13 @@ test('finds every decision in meeting notes, with its reason and without who sai
 - [10:32] Ben Ortiz: we decided to keep card data out of our systems entirely because audits cost us a month
 - Should we go with the managed queue for refunds?
 - Ana: We're going with one refund job per day. That way finance sees a single batch.
-- Decision: every public endpoint takes an idempotency key.`);
+- Decision: every public endpoint runs as a separate service.`);
   assert.deepEqual(
     found.map(({ title, rationale }) => [title, rationale]),
     [
       ['Keep card data out of our systems entirely', 'Audits cost us a month'],
       ['One refund job per day', 'That way finance sees a single batch.'],
-      ['Every public endpoint takes an idempotency key', ''],
+      ['Every public endpoint runs as a separate service', ''],
     ]
   );
 });

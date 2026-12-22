@@ -94,7 +94,7 @@ function fromRecord(record) {
 
 // "[10:32] Ana: ", "- ", "* Ana (she/her) 10:32 AM: " in front of what someone said.
 const SPEAKER = /^\W*(?:\[?\d{1,2}[:.]\d{2}(?:\s?[ap]m)?\]?\s*)?(?!Decision|Decided|Resolution|Outcome|Final call|Verdict)(?:[\p{Lu}][\p{L}.'’-]*(?:\s[\p{Lu}][\p{L}.'’-]*){0,2}(?:\s\([^)]*\))?(?:\s\d{1,2}[:.]\d{2}(?:\s?[AP]M)?)?:\s+)?/u;
-const BECAUSE = /,?\s+(?:because|since|as)\s+(.{12,})$/i;
+const BECAUSE = /(?:,?\s+(?:because|since)|,\s+as)\s+(.{12,})$/i;
 const REASON_FOLLOWS = /^\W*(because|the reason|reason|why|that way|this way|otherwise|this avoids|this keeps|it (?:avoids|keeps|saves))\b/i;
 
 function fromSentences(text) {
