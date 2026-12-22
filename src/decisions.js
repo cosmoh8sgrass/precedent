@@ -122,31 +122,36 @@ export async function resolveScope(scopeText, { asUser = true, viewer = null, fa
   return { anchors, unresolved };
 }
 
-async function publish(decision) {
-  // Graph ingestion is best effort: the decision is already saved and a later sync repairs gaps.
+/** Copies decisions to the Teamwork Graph. Best effort: they are already saved, and a later sync repairs gaps. */
+export async function publish(decisions) {
   try {
-    await pushDecisions([decision]);
+    await pushDecisions(decisions);
   } catch (error) {
-    console.warn('Graph push failed for', decision.key, error?.message || error);
+    console.warn('Graph push failed for', decisions.map((d) => d.key).join(', '), error?.message || error);
   }
-  return decision;
 }
 
-// `publishNow: false` is for callers that record several decisions and send them to the graph in
-// one request afterwards.
-export async function createDecision(raw, actor, { publishNow = true } = {}) {
+const ready = (raw, actor) => {
   const input = normalizeDecision(raw);
-  const decision = await repo.insertDecision({
+  return {
     status: 'accepted',
     ...input,
     anchors: input.anchors?.length ? input.anchors : [{ kind: 'global', ref: '*', label: 'Everyone' }],
     deciders: input.deciders?.length ? input.deciders : actor ? [actor] : [],
     createdBy: actor,
-  });
-  await repo.logEvent(decision.id, 'created', actor, { source: decision.sourceType });
-  return publishNow ? publish(decision) : decision;
-}
+  };
+};
 
+/**
+ * Records decisions, in the order given. Like every function here that changes one, it leaves
+ * telling the graph and checking open work to the caller, which can do both at once (see
+ * afterSave in backlog.js).
+ */
+export const createDecisions = async (raws, actor) => repo.insertDecisions(raws.map((raw) => ready(raw, actor)));
+
+export const createDecision = async (raw, actor) => (await createDecisions([raw], actor))[0];
+
+/** Resolves to { decision, changed }: saving a form nobody touched changes nothing and is not logged. */
 export async function editDecision(id, raw, actor) {
   const existing = await repo.getDecision(id);
   if (!existing) throw new InputError(`Decision ${repo.decisionKey(id)} does not exist.`);
@@ -155,106 +160,106 @@ export async function editDecision(id, raw, actor) {
   const before = { ...existing, anchors: existing.anchors.map(({ kind, ref, label }) => ({ kind, ref, label })) };
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const changed = Object.keys(patch).filter((field) => !same(patch[field], before[field]));
-  if (!changed.length) return existing;
+  if (!changed.length) return { decision: existing, changed: false };
   const decision = await repo.updateDecision(id, Object.fromEntries(changed.map((field) => [field, patch[field]])));
-  if (changed.includes('status')) {
-    await repo.logEvent(id, 'status_changed', actor, { from: existing.status, to: patch.status });
-    await publishStatus(await repo.checkedIssueIds([id]));
-  }
   const others = changed.filter((field) => field !== 'status');
-  if (others.length) await repo.logEvent(id, 'updated', actor, { fields: others });
-  return publish(decision);
+  await Promise.all([
+    repo.logEvents([
+      ...(changed.includes('status') ? [{ decisionId: id, type: 'status_changed', actor, detail: { from: existing.status, to: patch.status } }] : []),
+      ...(others.length ? [{ decisionId: id, type: 'updated', actor, detail: { fields: others } }] : []),
+    ]),
+    changed.includes('status') ? repo.checkedIssueIds([id]).then(publishStatus) : null,
+  ]);
+  return { decision, changed: true };
 }
 
 /**
  * Replaces a decision with a new one and keeps the old one as history. The successor inherits
  * scope and watch terms unless told otherwise, so guardrails do not silently disappear.
  */
-export async function supersedeDecision(id, raw, actor, { publishNow = true } = {}) {
+export async function supersedeDecision(id, raw, actor) {
   const previous = await repo.getDecision(id);
   if (!previous) throw new InputError(`Decision ${repo.decisionKey(id)} does not exist.`);
   if (previous.status === 'superseded') throw new InputError(`${previous.key} is already superseded.`);
   const input = normalizeDecision(raw);
-  const successor = await repo.insertDecision({
-    status: 'accepted',
-    tags: previous.tags,
-    ...input,
-    watchTerms: input.watchTerms?.length ? input.watchTerms : previous.watchTerms,
-    anchors: input.anchors?.length ? input.anchors : previous.anchors.map(({ kind, ref, label }) => ({ kind, ref, label })),
-    deciders: input.deciders?.length ? input.deciders : actor ? [actor] : previous.deciders,
-    createdBy: actor,
-    isSample: previous.isSample,
-  });
-  const retired = await repo.updateDecision(id, { status: 'superseded', supersededBy: successor.id });
-  await repo.logEvent(id, 'superseded', actor, { by: successor.key });
-  await repo.logEvent(successor.id, 'created', actor, { supersedes: previous.key });
-  await publishStatus(await repo.checkedIssueIds([id]));
-  if (!publishNow) return successor;
-  await publish(retired);
-  return publish(successor);
+  const [successor] = await repo.insertDecisions(
+    [
+      {
+        status: 'accepted',
+        tags: previous.tags,
+        ...input,
+        watchTerms: input.watchTerms?.length ? input.watchTerms : previous.watchTerms,
+        anchors: input.anchors?.length ? input.anchors : previous.anchors.map(({ kind, ref, label }) => ({ kind, ref, label })),
+        deciders: input.deciders?.length ? input.deciders : actor ? [actor] : previous.deciders,
+        createdBy: actor,
+        isSample: previous.isSample,
+      },
+    ],
+    () => ({ supersedes: previous.key })
+  );
+  const [replaced] = await Promise.all([
+    repo.updateDecision(id, { status: 'superseded', supersededBy: successor.id }),
+    repo.logEvent(id, 'superseded', actor, { by: successor.key }),
+  ]);
+  await repo.checkedIssueIds([id]).then(publishStatus);
+  return { replaced, successor };
 }
 
 export async function removeDecision(id) {
-  const existing = await repo.getDecision(id);
+  const [existing, issueIds] = await Promise.all([repo.getDecision(id), repo.checkedIssueIds([id])]);
   if (!existing) return false;
-  const issueIds = await repo.checkedIssueIds([id]);
   await repo.deleteDecision(id);
-  await publishStatus(issueIds);
-  await removeDecisions([id]);
+  await Promise.all([publishStatus(issueIds), removeDecisions([id])]);
   return true;
 }
 
-export async function recordCheck({ decisionId, issue, verdict, source, explanation, actor }) {
+/** Logs a verdict. `reading` may still be on its way: the decision is looked up in the meantime. */
+export async function recordCheck({ decisionId, reading, verdict, source, explanation, actor }) {
   if (!VERDICTS.includes(verdict)) throw new InputError(`Verdict must be one of: ${VERDICTS.join(', ')}.`);
-  const decision = await repo.getDecision(decisionId);
+  const [issue, decision] = await Promise.all([reading, repo.getDecision(decisionId)]);
   if (!decision) throw new InputError(`Decision ${repo.decisionKey(decisionId)} does not exist.`);
-  await repo.insertCheck({
-    decisionId,
-    issueId: issue.id,
-    issueKey: issue.key,
-    issueSummary: issue.summary,
-    verdict,
-    source,
-    explanation: truncate(explanation || '', 2000),
-    actor,
-  });
-  await repo.logEvent(decisionId, 'checked', actor, { issueKey: issue.key, verdict, source });
+  await Promise.all([
+    repo.insertCheck({
+      decisionId,
+      issueId: issue.id,
+      issueKey: issue.key,
+      issueSummary: issue.summary,
+      verdict,
+      source,
+      explanation: truncate(explanation || '', 2000),
+      actor,
+    }),
+    repo.logEvent(decisionId, 'checked', actor, { issueKey: issue.key, verdict, source }),
+  ]);
   await publishStatus([issue.id]);
-  return decision;
+  return { decision, issue };
 }
 
-async function lineageOf(decision) {
-  // Walk back through what this decision replaced, then forward to what replaced it.
+/** What a decision replaced, oldest first, and what replaced it since. */
+function lineageOf(decision, replacements) {
+  const byId = new Map(replacements.map((d) => [d.id, d]));
+  const seen = new Set([decision.id]);
   const earlier = [];
   let frontier = [decision.id];
-  const seen = new Set(frontier);
-  while (frontier.length && earlier.length < 10) {
-    const next = [];
-    for (const id of frontier) {
-      for (const previous of await repo.predecessorsOf(id)) {
-        if (seen.has(previous.id)) continue;
-        seen.add(previous.id);
-        earlier.unshift(previous);
-        next.push(previous.id);
-      }
-    }
-    frontier = next;
+  while (frontier.length) {
+    const before = replacements.filter((d) => frontier.includes(d.supersededBy) && !seen.has(d.id));
+    for (const d of before) seen.add(d.id);
+    earlier.unshift(...before);
+    frontier = before.map((d) => d.id);
   }
   const later = [];
-  let cursor = decision;
-  while (cursor.supersededBy && !seen.has(cursor.supersededBy) && later.length < 10) {
-    seen.add(cursor.supersededBy);
-    cursor = await repo.getDecision(cursor.supersededBy);
-    if (!cursor) break;
-    later.push(cursor);
+  let next = byId.get(decision.supersededBy);
+  while (next && !seen.has(next.id)) {
+    seen.add(next.id);
+    later.push(next);
+    next = byId.get(next.supersededBy);
   }
-  const brief = (d) => ({ id: d.id, key: d.key, title: d.title, status: d.status, decidedAt: d.decidedAt });
+  const brief = ({ supersededBy, ...rest }) => rest;
   return { earlier: earlier.map(brief), later: later.map(brief) };
 }
 
 /** Work the decision reaches through the graph, grouped by the anchor that carries it there. */
 async function reachOf(decision, cloudId) {
-  const groups = [];
   // Records where the listed work was actually read from, so the page never credits the graph
   // for something Jira search answered (or for a decision that needed no lookup at all).
   const used = new Set();
@@ -268,46 +273,40 @@ async function reachOf(decision, cloudId) {
       return [];
     }
   };
-  for (const anchor of decision.anchors.slice(0, 6)) {
+  const under = async (anchor) => {
     if (anchor.kind === 'issue') {
       const graph = cloudId ? await governedWork(cloudId, anchor.ref) : null;
-      let items = graph
+      const items = graph
         ? [...graph.children.map((i) => ({ ...i, relation: 'child' })), ...graph.blocked.map((i) => ({ ...i, relation: 'blocked by it' }))]
         : [];
       // The graph indexes new work a few minutes late; an empty answer is checked against Jira.
-      if (items.length) used.add('teamwork-graph');
-      else items = await fromJira(`parent = ${anchor.ref} ORDER BY updated DESC`, 'child');
-      groups.push({ anchor, items });
-    } else if (anchor.kind === 'project') {
-      let items = ((cloudId && (await spaceWork(cloudId, anchor.ref))) || []).map((i) => ({ ...i, relation: 'in this space' }));
-      if (items.length) used.add('teamwork-graph');
-      else items = await fromJira(`project = ${anchor.ref} ORDER BY updated DESC`, 'in this space');
-      groups.push({ anchor, items });
-    } else if (anchor.kind === 'label' || anchor.kind === 'component') {
-      const jql = `${anchor.kind === 'label' ? 'labels' : 'component'} = "${anchor.ref.replace(/"/g, '')}" ORDER BY updated DESC`;
-      groups.push({ anchor, items: await fromJira(jql, `has this ${anchor.kind}`) });
-    } else {
-      groups.push({ anchor, items: [] });
+      if (!items.length) return fromJira(`parent = ${anchor.ref} ORDER BY updated DESC`, 'child');
+      used.add('teamwork-graph');
+      return items;
     }
-  }
+    if (anchor.kind === 'project') {
+      const items = ((cloudId && (await spaceWork(cloudId, anchor.ref))) || []).map((i) => ({ ...i, relation: 'in this space' }));
+      if (!items.length) return fromJira(`project = ${anchor.ref} ORDER BY updated DESC`, 'in this space');
+      used.add('teamwork-graph');
+      return items;
+    }
+    if (anchor.kind === 'label' || anchor.kind === 'component') {
+      return fromJira(`${anchor.kind === 'label' ? 'labels' : 'component'} = "${anchor.ref.replace(/"/g, '')}" ORDER BY updated DESC`, `has this ${anchor.kind}`);
+    }
+    return [];
+  };
+  const groups = await Promise.all(decision.anchors.slice(0, 6).map(async (anchor) => ({ anchor, items: await under(anchor) })));
   const source = used.size > 1 ? 'mixed' : used.has('teamwork-graph') ? 'teamwork-graph' : used.has('jira') ? 'jira' : null;
   return { source, groups };
 }
 
-export async function decisionDetail(id, { cloudId, withReach = true } = {}) {
+export async function decisionReach(id, { cloudId }) {
   const decision = await repo.getDecision(id);
-  if (!decision) return null;
-  const [lineage, checks, events, reach] = await Promise.all([
-    lineageOf(decision),
-    repo.checksForDecision(id),
-    repo.eventsForDecision(id),
-    withReach
-      ? reachOf(decision, cloudId).catch((error) => {
-          if (needsConsent(error)) throw error;
-          console.warn('Could not compute reach', error?.message || error);
-          return { source: null, groups: [] };
-        })
-      : null,
-  ]);
-  return { decision, lineage, checks, events, reach };
+  return decision ? reachOf(decision, cloudId) : null;
+}
+
+/** A decision with everything recorded about it. The work it reaches is asked for separately: that takes Jira and the graph. */
+export async function decisionDetail(id) {
+  const [decision, replacements, checks, events] = await Promise.all([repo.getDecision(id), repo.replacements(), repo.checksForDecision(id), repo.eventsForDecision(id)]);
+  return decision ? { decision, lineage: lineageOf(decision, replacements), checks, events } : null;
 }

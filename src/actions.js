@@ -1,4 +1,4 @@
-import { flagOpenWorkAfterSave } from './backlog.js';
+import { afterSave } from './backlog.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
@@ -52,10 +52,9 @@ function brief(decision, site) {
 
 async function guarded(name, payload, context, handler) {
   try {
-    await ensureSchema();
     const cloudId = cloudIdOf(payload, context);
-    if (cloudId) await rememberSite({ cloudId });
-    const result = await handler({ actor: actorOf(payload, context), cloudId, site: await getSite() });
+    const working = getSite().then((site) => handler({ actor: actorOf(payload, context), cloudId, site }));
+    const [result] = await Promise.all([working, ensureSchema(), cloudId ? rememberSite({ cloudId }) : null]);
     console.log(`action ${JSON.stringify({ name, ok: true })}`);
     return result;
   } catch (error) {
@@ -112,10 +111,10 @@ export async function searchDecisions(payload, context) {
 }
 
 export async function getDecision(payload, context) {
-  return guarded('get decision', payload, context, async ({ site, cloudId }) => {
+  return guarded('get decision', payload, context, async ({ site }) => {
     const id = repo.parseDecisionId(payload.decisionKey);
     if (!id) throw new InputError('Give a decision key such as PRC-12.');
-    const detail = await decisionDetail(id, { cloudId, withReach: false });
+    const detail = await decisionDetail(id);
     if (!detail) throw new InputError(`No decision ${repo.decisionKey(id)} exists.`);
     const { decision, lineage, checks } = detail;
     return {
@@ -221,13 +220,13 @@ export async function checkProposal(payload, context) {
 }
 
 /**
- * Work already in the backlog that a new decision runs into, for the agent to offer to check.
- * Only looked for when Jira can be read as the person asking: the list names work items, and the
- * app itself sees more of them than any one person may.
+ * Finishes a save, and returns the work already in the backlog that the decision runs into, for
+ * the agent to offer to check. That is only looked for when Jira can be read as the person
+ * asking: the list names work items, and the app itself sees more of them than any one person may.
  */
-async function openWorkFor(decision, actor, access) {
-  if (!access.asUser || !(await getSettings()).autoFlag) return [];
-  const { found } = await flagOpenWorkAfterSave(decision, actor);
+async function openWorkAfter(decision, actor, access, also = []) {
+  const sweep = access.asUser && (await getSettings()).autoFlag;
+  const { found } = await afterSave(decision, actor, { sweep, also });
   return found.slice(0, 10).map((issue) => ({ workItem: issue.key, summary: issue.summary, status: issue.status, watchTermsFound: issue.terms }));
 }
 
@@ -268,7 +267,7 @@ export async function recordDecision(payload, context) {
       },
       actor
     );
-    const openWork = await openWorkFor(decision, actor, access);
+    const openWork = await openWorkAfter(decision, actor, access);
     return {
       ok: true,
       recorded: brief(decision, site),
@@ -283,7 +282,7 @@ export async function supersede(payload, context) {
   return guarded('supersede decision', payload, context, async ({ actor, site }) => {
     const id = repo.parseDecisionId(payload.decisionKey);
     if (!id) throw new InputError('Give the key of the decision being replaced, such as PRC-12.');
-    const successor = await supersedeDecision(
+    const { successor, replaced } = await supersedeDecision(
       id,
       {
         title: payload.title,
@@ -295,7 +294,7 @@ export async function supersede(payload, context) {
       },
       actor
     );
-    const openWork = await openWorkFor(successor, actor, await accessFor(actor));
+    const openWork = await openWorkAfter(successor, actor, await accessFor(actor), [replaced]);
     return {
       ok: true,
       replaced: repo.decisionKey(id),
@@ -316,8 +315,7 @@ export async function logCheck(payload, context) {
     if (!verdict) throw new InputError('Verdict must be "conflicts" or "complies".');
     const access = await accessFor(actor);
     await access.check(key);
-    const issue = await getIssue(key, { asUser: access.asUser });
-    const decision = await recordCheck({ decisionId, issue, verdict, source: callerOf(payload), explanation: payload.explanation, actor });
+    const { decision, issue } = await recordCheck({ decisionId, reading: getIssue(key, { asUser: access.asUser }), verdict, source: callerOf(payload), explanation: payload.explanation, actor });
     return { ok: true, logged: { workItem: issue.key, decision: decision.key, verdict }, url: decisionUrl(site, decision.id) };
   });
 }

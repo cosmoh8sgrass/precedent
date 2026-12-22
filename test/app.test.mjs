@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addIssue, announced, calls, comments, context, latency } from './support/forge.mjs';
+
+const { resolver, onIssueEvent, checkProposal, recordDecision } = await import('../src/index.js');
+
+const call = async (name, payload = {}, extension = {}) => {
+  const answer = await resolver[name]({ payload, context: { ...context, extension } });
+  if (!answer.ok) throw new Error(answer.error);
+  return answer.data;
+};
+const everyone = [{ kind: 'global' }];
+const panel = (id, key) => call('panel.load', {}, { issue: { id: String(id), key } });
+
+const record = (decision) => call('decisions.save', { decision: { title: 'A decision', statement: 'Something was decided.', anchors: everyone, ...decision } });
+
+test('the first request after an install creates the tables and still answers', async () => {
+  const { list, inbox } = await call('hub.load');
+  assert.deepEqual(list.decisions, []);
+  assert.equal(inbox, 0);
+});
+
+test('decisions are numbered one after another and numbers are never reused', async () => {
+  const first = await record({ title: 'One' });
+  const second = await record({ title: 'Two' });
+  assert.equal(second.decision.id, first.decision.id + 1);
+  await call('decisions.delete', { id: second.decision.id });
+  const third = await record({ title: 'Three' });
+  assert.equal(third.decision.id, second.decision.id + 1);
+});
+
+test('a decision recorded on an epic reaches the work under it, and says how', async () => {
+  addIssue({ id: 100, key: 'PAY-1', summary: 'Checkout rebuild' });
+  addIssue({ id: 101, key: 'PAY-2', summary: 'Show a delivery estimate', parent: { id: '100', key: 'PAY-1' } });
+  const { decision } = await record({ title: 'One page', anchors: [{ kind: 'issue', ref: '100', label: 'PAY-1' }] });
+  const item = (await panel(101, 'PAY-2')).items.find((i) => i.decision.id === decision.id);
+  assert.equal(item.state, 'applies');
+  assert.deepEqual(item.via.map((v) => [v.kind, v.label]), [['parent', 'PAY-1']]);
+});
+
+test('new work that mentions a watch term is flagged and commented on once', async () => {
+  await record({ title: 'One database', watchTerms: ['document store'] });
+  addIssue({ id: 102, key: 'PAY-3', summary: 'Keep baskets in a document store' });
+  const event = { eventType: 'avi:jira:created:issue', issue: { id: '102', key: 'PAY-3' } };
+  await Promise.all([onIssueEvent(event, {}), onIssueEvent(event, {})]);
+  assert.equal(comments.filter((c) => c.issue === '102').length, 1);
+  assert.equal((await panel(102, 'PAY-3')).tally.flagged, 1);
+  assert.equal(fakeForge.properties.get('102').status, 'review');
+});
+
+test('a verdict replaces the flag, and an open panel is told', async () => {
+  const flagged = (await panel(102, 'PAY-3')).items.find((i) => i.state === 'flagged');
+  announced.length = 0;
+  await call('issue.check', { issueKey: 'PAY-3', decisionId: flagged.decision.id, verdict: 'conflicts', explanation: 'It does.' });
+  assert.equal((await panel(102, 'PAY-3')).tally.conflict, 1);
+  assert.equal(fakeForge.properties.get('102').status, 'conflict');
+  assert.ok(announced.includes('issue-102'));
+});
+
+test('a new decision flags the open work that already goes against it', async () => {
+  addIssue({ id: 103, key: 'PAY-4', summary: 'Add a multi-step wizard to checkout' });
+  const { flagged, decision } = await record({ title: 'No wizard', watchTerms: ['wizard'] });
+  assert.equal(flagged, 1);
+  const { checks } = await call('decisions.get', { id: decision.id });
+  assert.deepEqual(checks.map((c) => [c.issueKey, c.verdict]), [['PAY-4', 'flagged']]);
+});
+
+test('replacing a decision keeps its history in both directions', async () => {
+  const { decision: original } = await record({ title: 'REST everywhere', watchTerms: ['soap'] });
+  const { decision: next } = await call('decisions.supersede', { id: original.id, decision: { title: 'REST outside only', statement: 'Internal calls are free.' } });
+  assert.deepEqual(next.watchTerms, ['soap']);
+  assert.deepEqual((await call('decisions.get', { id: next.id })).lineage.earlier.map((d) => d.id), [original.id]);
+  assert.deepEqual((await call('decisions.get', { id: original.id })).lineage.later.map((d) => d.id), [next.id]);
+});
+
+test('an outside agent can record a decision and is stopped by it afterwards', async () => {
+  const recorded = await recordDecision(
+    { title: 'Customer data stays in the EU', statement: 'It is not copied to another region.', rationale: 'Legal asked for it.', watchTerms: 'us region', context: { cloudId: 'cloud' } },
+    { principal: { accountId: 'me' } }
+  );
+  const checked = await checkProposal({ proposal: 'Copy customer orders to the US region for reporting', context: { cloudId: 'cloud' } }, {});
+  assert.equal(checked.decisions[0].key, recorded.recorded.key);
+  assert.match(checked.guidance, /^STOP/);
+});
+
+// Every trip to the database, to Jira or to the graph costs the person waiting. These run the real
+// handlers with a fixed cost per trip and check how many of them have to happen one after another.
+const TRIP = 60;
+async function tripsInARow(run) {
+  latency.ms = TRIP;
+  const started = performance.now();
+  try {
+    await run();
+  } finally {
+    latency.ms = 0;
+  }
+  return Math.floor((performance.now() - started) / TRIP);
+}
+
+test('screens wait for as few round trips as possible', async () => {
+  calls.length = 0;
+  assert.equal(await tripsInARow(() => call('hub.load')), 1);
+  assert.equal(await tripsInARow(() => call('decisions.get', { id: 1 })), 1);
+  // The work item, then its parent's parent.
+  assert.equal(await tripsInARow(() => panel(101, 'PAY-2')), 2);
+  // Look up, store, sum up the standing of the work item, publish it.
+  assert.equal(await tripsInARow(() => call('issue.check', { issueKey: 'PAY-4', decisionId: 1, verdict: 'complies' })), 4);
+});

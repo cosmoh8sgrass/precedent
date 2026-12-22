@@ -1,6 +1,6 @@
 import Resolver from '@forge/resolver';
 import { proposalReport } from './actions.js';
-import { findPastDecisions, flagOpenWork, flagOpenWorkAfterSave, openWorkMentioning } from './backlog.js';
+import { afterSave, findPastDecisions, flagOpenWork, openWorkMentioning } from './backlog.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
@@ -12,6 +12,7 @@ import {
   InputError,
   createDecision,
   decisionDetail,
+  decisionReach,
   editDecision,
   recordCheck,
   removeDecision,
@@ -35,9 +36,10 @@ function define(name, handler) {
   resolver.define(name, async (request) => {
     try {
       const { context } = request;
-      await ensureSchema();
-      await rememberSite({ siteUrl: context.siteUrl, cloudId: context.cloudId });
-      return { ok: true, data: await handler(request.payload || {}, context) };
+      // Housekeeping runs beside the request instead of ahead of it. Only the first request after
+      // an install finds something to do, and a query that ran too early is asked again.
+      const [data] = await Promise.all([handler(request.payload || {}, context), ensureSchema(), rememberSite({ siteUrl: context.siteUrl, cloudId: context.cloudId })]);
+      return { ok: true, data };
     } catch (error) {
       if (needsConsent(error)) throw error;
       if (error instanceof InputError) return { ok: false, error: error.message };
@@ -73,63 +75,69 @@ async function viewerCanSee(issueIds) {
   }
 }
 
-define('bootstrap', async (_payload, context) => {
-  // Asked first and on its own: a person who has not granted access yet gets Forge's consent
-  // prompt once, here, instead of a failure halfway through their first action.
-  const person = await whoAmI();
-  const [counts, settings, connector] = await Promise.all([repo.counts(), getSettings(), connectionStatus()]);
+/** What every page needs to know before it can draw anything, and nothing that takes a query. */
+function session(context, { settings, connector = null }) {
   const { appId, environmentId } = appIds();
   return {
-    me: context.accountId,
-    myName: person?.name || '',
-    cloudId: context.cloudId,
     siteUrl: context.siteUrl,
     appId,
     environmentId,
-    environmentType: context.environmentType,
-    moduleType: context.extension?.type || null,
-    issue: context.extension?.issue || null,
-    project: context.extension?.project || null,
     agent: { key: AGENT_KEY, name: AGENT_NAME },
     mcpUrl: `https://mcp.atlassian.com/forge/${appId}`,
-    counts,
     settings,
     connector,
   };
+}
+
+/** The decision list with how much work runs into each one, so the list shows where the pressure is. */
+async function decisionList() {
+  const [decisions, checks] = await Promise.all([repo.listDecisions(), repo.recentChecks(400)]);
+  return { decisions, pressure: pressureByDecision(againstDecisionsInForce(standingChecks(checks), decisions)) };
+}
+
+/** Everything the hub draws on its first screen, in one round trip. */
+define('hub.load', async (_payload, context) => {
+  const [list, inbox, settings, connector] = await Promise.all([
+    decisionList(),
+    repo.inboxCount(),
+    getSettings(),
+    connectionStatus(),
+    // Not used, but it has to happen here: a person who has not granted access yet gets Forge's
+    // consent prompt once, on opening, instead of a failure halfway through their first action.
+    whoAmI(),
+  ]);
+  return { session: session(context, { settings, connector }), list, inbox };
 });
 
-define('decisions.list', async () => {
-  const [decisions, counts, checks] = await Promise.all([repo.listDecisions(), repo.counts(), repo.recentChecks(400)]);
-  // Per-decision activity, so the log can show where each decision is under pressure.
-  const pressure = pressureByDecision(againstDecisionsInForce(standingChecks(checks), decisions));
-  return { decisions, counts, pressure };
-});
+define('decisions.list', decisionList);
 
-define('decisions.get', async ({ id }, context) => {
-  const detail = await decisionDetail(requireId(id), { cloudId: context.cloudId });
+define('decisions.get', async ({ id }) => {
+  const detail = await decisionDetail(requireId(id));
   if (!detail) throw new InputError('That decision no longer exists.');
   const canSee = await viewerCanSee(issueIdsOf(detail.checks));
   return { ...detail, checks: detail.checks.filter(canSee) };
 });
 
+define('decisions.reach', async ({ id }, context) => (await decisionReach(requireId(id), { cloudId: context.cloudId })) || { source: null, groups: [] });
+
 /** Answers a save with the decision and how much work already in the backlog it runs into. */
-async function saved(decision, actor) {
-  const { autoFlag } = await getSettings();
-  const openWork = autoFlag ? await flagOpenWorkAfterSave(decision, actor) : { found: [], flagged: 0 };
-  return { decision, flagged: openWork.flagged };
+async function saved(saving, actor, also = []) {
+  const [decision, { autoFlag }] = await Promise.all([saving, getSettings()]);
+  const { flagged } = await afterSave(decision, actor, { sweep: autoFlag, also });
+  return { decision, flagged };
 }
 
 define('decisions.save', async ({ id, decision }, context) => {
   if (!decision) throw new InputError('Nothing to save.');
-  const result = id
-    ? await editDecision(requireId(id), decision, context.accountId)
-    : await createDecision({ ...decision, sourceType: decision.sourceType || 'manual' }, context.accountId);
-  return saved(result, context.accountId);
+  if (!id) return saved(createDecision({ ...decision, sourceType: decision.sourceType || 'manual' }, context.accountId), context.accountId);
+  const edited = await editDecision(requireId(id), decision, context.accountId);
+  return edited.changed ? saved(edited.decision, context.accountId) : { decision: edited.decision, flagged: 0 };
 });
 
 define('decisions.supersede', async ({ id, decision }, context) => {
   if (!decision) throw new InputError('Describe the decision that replaces this one.');
-  return saved(await supersedeDecision(requireId(id), { ...decision, sourceType: 'manual' }, context.accountId), context.accountId);
+  const { successor, replaced } = await supersedeDecision(requireId(id), { ...decision, sourceType: 'manual' }, context.accountId);
+  return saved(successor, context.accountId, [replaced]);
 });
 
 // What a decision would run into, asked while it is still being written.
@@ -147,26 +155,25 @@ define('openWork.check', async ({ id }, context) => {
 
 define('decisions.delete', async ({ id }) => ({ deleted: await removeDecision(requireId(id)) }));
 
-define('issue.evaluate', async ({ issueKey }, context) => {
-  const target = issueKey || context.extension?.issue?.key;
-  if (!target) throw new InputError('No work item in context.');
-  const issueId = context.extension?.issue?.id;
-  const stamp = issueId ? await repo.checkStamp(issueId) : null;
-  const [evaluation, candidates] = await Promise.all([
-    evaluateIssue({ issueIdOrKey: target, cloudId: context.cloudId, asUser: true }),
-    issueId ? repo.candidatesForIssue(issueId) : Promise.resolve([]),
+/** Everything the work item panel draws, in one round trip. */
+define('panel.load', async (_payload, context) => {
+  const issue = context.extension?.issue;
+  if (!issue?.key) throw new InputError('No work item in context.');
+  const [evaluation, candidates, settings] = await Promise.all([
+    evaluateIssue({ issueIdOrKey: issue.key, issueId: issue.id, cloudId: context.cloudId, asUser: true }),
+    issue.id ? repo.candidatesForIssue(issue.id) : [],
+    getSettings(),
   ]);
-  return { ...evaluation, candidates, stamp };
+  return { session: session(context, { settings }), ...evaluation, candidates };
 });
 
-// Asked every few seconds by an open panel, so it reads one row and nothing from Jira.
+// Asked by a panel that comes back into view, so it reads one row and nothing from Jira.
 define('issue.stamp', async (_payload, context) => ({ stamp: context.extension?.issue?.id ? await repo.checkStamp(context.extension.issue.id) : null }));
 
 define('issue.check', async ({ issueKey, decisionId, verdict, explanation }, context) => {
   const target = issueKey || context.extension?.issue?.key;
   if (!target) throw new InputError('No work item in context.');
-  const issue = await getIssue(target, { asUser: true });
-  await recordCheck({ decisionId: requireId(decisionId), issue, verdict, source: 'user', explanation, actor: context.accountId });
+  await recordCheck({ decisionId: requireId(decisionId), reading: getIssue(target, { asUser: true }), verdict, source: 'user', explanation, actor: context.accountId });
   return { recorded: true };
 });
 
@@ -194,14 +201,14 @@ define('inbox.resolve', async ({ id, action, decision }, context) => {
     { ...decision, anchors, sourceType: candidate.sourceType, sourceRef: candidate.sourceRef, sourceUrl: candidate.sourceUrl },
     context.accountId
   );
-  await repo.resolveCandidate(candidate.id, 'recorded', created.id);
-  return saved(created, context.accountId);
+  const [result] = await Promise.all([saved(created, context.accountId), repo.resolveCandidate(candidate.id, 'recorded', created.id)]);
+  return result;
 });
 
 define('inbox.lookBack', async ({ projectId }) => findPastDecisions(projectId));
 
 define('insights', async () => {
-  const [decisions, checks, counts] = await Promise.all([repo.listDecisions(), repo.recentChecks(500), repo.counts()]);
+  const [decisions, checks] = await Promise.all([repo.listDecisions(), repo.recentChecks(500)]);
   const byId = new Map(decisions.map((d) => [d.id, d]));
 
   const standing = standingChecks(checks);
@@ -217,7 +224,7 @@ define('insights', async () => {
   const canSee = await viewerCanSee(issueIdsOf([...known.slice(0, 30), ...open]).slice(0, VISIBILITY_LOOKUP_MAX));
 
   return {
-    counts,
+    inForce: decisions.filter((d) => d.status === 'accepted').length,
     reviewDue: decisions.filter((d) => d.reviewDue).map((d) => ({ id: d.id, key: d.key, title: d.title, reviewBy: d.reviewBy })),
     // A decision that keeps colliding with new work is either unknown or wrong; both need attention.
     contested: [...contested.entries()]
@@ -245,7 +252,10 @@ define('plan.check', async ({ proposal }) => proposalReport({ proposal }, await 
 
 define('settings.save', async ({ settings }) => saveSettings(settings));
 
-define('graph.status', async () => ({ connector: await connectionStatus(), apiReachable: await ping() }));
+define('graph.status', async () => {
+  const [connector, apiReachable] = await Promise.all([connectionStatus(), ping()]);
+  return { connector, apiReachable };
+});
 
 define('graph.sync', async () => ({ result: await syncAll(), connector: await connectionStatus() }));
 

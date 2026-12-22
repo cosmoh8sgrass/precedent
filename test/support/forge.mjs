@@ -1,0 +1,116 @@
+import { registerHooks } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * A stand-in for the Forge platform, so the app's own code can be run end to end in a test: a real
+ * SQL database for Forge SQL, a map for the key-value store, and a small Jira. Every call takes
+ * `latency.ms`, which is what makes it possible to test that work runs side by side.
+ */
+export const latency = { ms: 0 };
+export const calls = [];
+export const announced = [];
+export const comments = [];
+
+const wait = () => (latency.ms ? new Promise((resolve) => setTimeout(resolve, latency.ms)) : null);
+
+const db = new DatabaseSync(':memory:');
+// Forge SQL speaks MySQL. These are the few places where the app's statements differ from SQLite.
+const dialect = (text) =>
+  text
+    .replace(/INSERT IGNORE/g, 'INSERT OR IGNORE')
+    .replace(/INT PRIMARY KEY AUTO_INCREMENT/g, 'INTEGER PRIMARY KEY AUTOINCREMENT')
+    .replace(/,\s*INDEX \w+ \([^)]*\)/g, '')
+    .replace(/UNIQUE KEY \w+/g, 'UNIQUE')
+    .replace(/ADD COLUMN IF NOT EXISTS/g, 'ADD COLUMN');
+
+const execute = async (text, params) => {
+  calls.push(text.trim().split(/\s+/).slice(0, 5).join(' '));
+  await wait();
+  const statement = db.prepare(dialect(text));
+  if (/^\s*select/i.test(text)) return { rows: statement.all(...params) };
+  const { changes, lastInsertRowid } = statement.run(...params);
+  return { rows: { affectedRows: Number(changes), insertId: Number(lastInsertRowid) } };
+};
+
+globalThis.fakeForge = {
+  sql: {
+    prepare(text) {
+      let params = [];
+      const statement = { bindParams: (...values) => ((params = values), statement), execute: () => execute(text, params) };
+      return statement;
+    },
+  },
+  migrationRunner: {
+    steps: [],
+    enqueue(_name, text) {
+      this.steps.push(text);
+      return this;
+    },
+    async run() {
+      for (const text of this.steps) await execute(text, []);
+    },
+  },
+  store: new Map(),
+  kvs: {
+    get: async (key) => (await wait(), calls.push(`kvs.get ${key}`), structuredClone(fakeForge.store.get(key))),
+    set: async (key, value) => (await wait(), calls.push(`kvs.set ${key}`), void fakeForge.store.set(key, structuredClone(value))),
+    delete: async (key) => (await wait(), void fakeForge.store.delete(key)),
+  },
+  issues: new Map(),
+  properties: new Map(),
+  /** jira(method, path, body, asUser) returns what Jira would, or undefined for a 404. */
+  jira(method, path, body) {
+    const [, id, rest = ''] = path.match(/^\/rest\/api\/3\/issue\/([^/?]+)(.*)$/) || [];
+    if (id && rest.startsWith('/properties/')) return fakeForge.properties.set(id, body), {};
+    if (id && rest.startsWith('/comment') && method === 'POST') return comments.push({ issue: id, body: JSON.stringify(body) }), { id: String(comments.length) };
+    if (path.startsWith('/rest/api/3/issue/bulkfetch')) return { issues: body.issueIdsOrKeys.map((wanted) => fakeForge.issues.get(String(wanted))).filter(Boolean) };
+    if (id) return [...fakeForge.issues.values()].find((issue) => issue.id === id || issue.key === id);
+    if (path.startsWith('/rest/api/3/myself')) return { accountId: 'me', displayName: 'Cosmo' };
+    if (path.startsWith('/rest/api/3/search/jql')) return { issues: [...fakeForge.issues.values()].filter((issue) => issue.fields.status?.statusCategory?.key !== 'done'), isLast: true };
+    if (path.startsWith('/rest/api/3/serverInfo')) return { baseUrl: 'https://team.example' };
+    return undefined;
+  },
+};
+
+const respond = (data) => ({ ok: data !== undefined, status: data === undefined ? 404 : 200, json: async () => data, text: async () => (data === undefined ? 'Not found' : JSON.stringify(data)) });
+globalThis.fakeForge.client = (who) => ({
+  async requestJira(path, { method = 'GET', body } = {}) {
+    calls.push(`jira ${who} ${method} ${path.split('?')[0]}`);
+    await wait();
+    return respond(fakeForge.jira(method, path, body && JSON.parse(body)));
+  },
+  async requestTeamworkGraph() {
+    calls.push('graph');
+    await wait();
+    return respond({ data: {} });
+  },
+});
+
+const modules = {
+  '@forge/api': `
+    export const route = (parts, ...values) => parts.reduce((path, part, i) => path + part + (i < values.length ? (values[i] instanceof URLSearchParams ? values[i] : encodeURIComponent(values[i])) : ''), '');
+    export const getAppContext = () => ({ appAri: { appId: 'app' }, environmentAri: { environmentId: 'env' } });
+    export default { asUser: () => fakeForge.client('user'), asApp: () => fakeForge.client('app') };`,
+  '@forge/sql': 'export const { sql, migrationRunner } = fakeForge;',
+  '@forge/kvs': 'export const { kvs } = fakeForge;',
+  '@forge/realtime': 'export const publishGlobal = async (channel) => (fakeForge.announced.push(channel), {});',
+  '@forge/teamwork-graph': 'export const graph = { setObjects: async () => ({ success: true }), deleteObjectsByExternalId: async () => ({}) };',
+  '@forge/resolver': 'export default class { handlers = {}; define(name, run) { this.handlers[name] = run; } getDefinitions() { return this.handlers; } }',
+};
+globalThis.fakeForge.announced = announced;
+
+registerHooks({
+  resolve: (specifier, context, next) => (modules[specifier] ? { url: `fake:${specifier}`, shortCircuit: true } : next(specifier, context)),
+  load: (url, context, next) => (url.startsWith('fake:') ? { format: 'module', source: modules[url.slice(5)], shortCircuit: true } : next(url, context)),
+});
+
+/** Adds a work item to Jira. */
+export function addIssue({ id, key, summary, description = '', parent = null, status = 'new' }) {
+  fakeForge.issues.set(String(id), {
+    id: String(id),
+    key,
+    fields: { summary, description, project: { id: '1', key: 'PAY', name: 'Payments' }, parent, status: { name: 'To Do', statusCategory: { key: status } }, issuelinks: [], labels: [], components: [] },
+  });
+}
+
+export const context = { accountId: 'me', cloudId: 'cloud', siteUrl: 'https://team.example', extension: {} };

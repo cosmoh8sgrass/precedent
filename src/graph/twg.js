@@ -78,36 +78,29 @@ async function run(queryText, variables) {
   }
 }
 
-/** Everything upstream of a work item that could hand it a decision. */
+/** What sits directly around a work item in the graph and could hand it a decision. */
 export async function workContext(cloudId, issueId) {
   const data = await run(WORK_CONTEXT_QUERY, { id: issueAri(cloudId, issueId) });
   if (!data) return null;
-  const parents = nodes(data.parents).map(toWorkItem);
-
-  // The hierarchy query returns one level; walk up so an initiative-level decision still reaches a subtask.
-  const ancestors = [...parents];
-  let frontier = parents;
-  for (let depth = 0; depth < 2 && frontier.length; depth += 1) {
-    const next = [];
-    for (const item of frontier.slice(0, 3)) {
-      const more = await run(PARENTS_QUERY, { id: item.ari });
-      for (const node of nodes(more?.parents)) {
-        const parent = toWorkItem(node);
-        if (!ancestors.some((a) => a.id === parent.id)) {
-          ancestors.push(parent);
-          next.push(parent);
-        }
-      }
-    }
-    frontier = next;
-  }
-
   return {
-    ancestors,
+    parents: nodes(data.parents).map(toWorkItem),
     blockers: nodes(data.blockers).map(toWorkItem),
     linked: nodes(data.linked).map(toWorkItem),
     goals: nodes(data.goals).map((g) => ({ ari: g.id, key: g.key || '', name: g.name || g.key || 'Goal', url: g.url || null })),
   };
+}
+
+/** Walks up from a work item, one level at a time, so an initiative-level decision still reaches a subtask. */
+export async function ancestorsAbove(cloudId, issueId, levels = 2) {
+  const found = [];
+  let frontier = [issueAri(cloudId, issueId)];
+  for (let level = 0; level < levels && frontier.length; level += 1) {
+    const answers = await Promise.all(frontier.slice(0, 3).map((id) => run(PARENTS_QUERY, { id })));
+    const above = answers.flatMap((data) => nodes(data?.parents).map(toWorkItem)).filter((item) => !found.some((known) => known.id === item.id));
+    found.push(...above);
+    frontier = above.map((item) => item.ari);
+  }
+  return found;
 }
 
 /** Work a decision reaches when it is anchored to this work item. */

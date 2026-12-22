@@ -1,8 +1,8 @@
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import * as repo from './db/repo.js';
-import { createDecision, supersedeDecision, InputError } from './decisions.js';
-import { pushDecisions, removeDecisions } from './graph/connector.js';
+import { createDecisions, publish, supersedeDecision, InputError } from './decisions.js';
+import { removeDecisions } from './graph/connector.js';
 import { evaluateIssue } from './engine/applicability.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
 import { addComment, createIssue, doc, getProject, linkIssues, needsConsent, paragraph, text } from './jira.js';
@@ -274,29 +274,21 @@ export async function loadSampleData({ projectKey, actor }) {
 
   await clearSampleData();
 
-  const sample = { sourceType: 'sample', isSample: true };
-  const later = { publishNow: false };
-  const ids = [];
-  const [database, euData, singlePage, featureFlag, guestCheckout, sessionExpiry] = scenarioDecisions(project, epic, issues);
-  for (const input of [database, euData, singlePage, featureFlag, guestCheckout]) {
-    ids.push((await createDecision({ ...input, ...sample }, actor, later)).id);
-  }
-  // A superseded pair, so the lineage view has real history to show.
-  const original = await createDecision({ ...REST_ORIGINAL, ...sample }, actor, later);
-  ids.push(original.id);
-  ids.push((await supersedeDecision(original.id, { ...REST_SUCCESSOR, ...sample }, actor, later)).id);
-  ids.push((await createDecision({ ...sessionExpiry, ...sample }, actor, later)).id);
+  const sample = (input) => ({ ...input, sourceType: 'sample', isSample: true });
+  const recorded = await createDecisions([...scenarioDecisions(project, epic, issues), REST_ORIGINAL].map(sample), actor);
+  // The last one is replaced again, so the lineage view has real history to show.
+  const { successor } = await supersedeDecision(recorded.at(-1).id, sample(REST_SUCCESSOR), actor);
+  const ids = [...recorded.map((d) => d.id), successor.id];
 
   const names = STORIES.map((story) => story.name);
-  const settings = await getSettings();
-  const site = await getSite();
+  const [settings, site] = await Promise.all([getSettings(), getSite()]);
   const found = detectDecision(THREAD_COMMENT);
 
   await Promise.all([
     // Jira does not send an app the events its own requests cause, so the check the trigger runs
     // on work that people create is run here for the sample stories.
     ...(settings.autoFlag
-      ? names.map(async (name) => flagAndNotify(await evaluateIssue({ issueIdOrKey: issues[name].id, asUser: false }), settings))
+      ? names.map(async (name) => flagAndNotify(await evaluateIssue({ issueIdOrKey: issues[name].id, issueId: issues[name].id, asUser: false }), settings))
       : []),
     // The inbox entry is written directly as well as by the comment trigger; the unique source
     // reference makes the second write a no-op, and the inbox is ready without waiting.
@@ -314,9 +306,7 @@ export async function loadSampleData({ projectKey, actor }) {
         })
       : null,
     // One request for all of them, after the superseded pair has settled into its final state.
-    repo.getDecisions(ids).then(pushDecisions).catch((error) => {
-      console.warn('Graph push failed for the sample decisions', error?.message || error);
-    }),
+    repo.getDecisions(ids).then(publish),
   ]);
 
   await publishStatus(names.map((name) => issues[name].id));
@@ -346,8 +336,7 @@ export async function clearSampleData() {
     await kvs.delete(SCENARIO_KEY);
   }
   const { ids, issueIds } = await repo.deleteSampleData();
-  await publishStatus(issueIds);
-  await removeDecisions(ids);
+  await Promise.all([publishStatus(issueIds), removeDecisions(ids)]);
   return { removed: ids.length };
 }
 

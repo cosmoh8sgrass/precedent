@@ -5,7 +5,8 @@ import { standingChecks } from './engine/pressure.js';
 import { getProject, needsConsent, searchDiscussions, searchIssues } from './jira.js';
 import { getSite, issueUrl } from './site.js';
 import { publishStatus } from './status.js';
-import { InputError } from './decisions.js';
+import { InputError, publish } from './decisions.js';
+import { HUB_CHANNEL, announce } from './live.js';
 
 /**
  * Everything here looks backwards. The triggers only see work from the day the app was installed
@@ -15,11 +16,7 @@ import { InputError } from './decisions.js';
 
 const OPEN_WORK_MAX = 50;
 const DISCUSSIONS_MAX = 100;
-const WRITES_AT_ONCE = 8;
-
-async function inBatches(items, run) {
-  for (let start = 0; start < items.length; start += WRITES_AT_ONCE) await Promise.all(items.slice(start, start + WRITES_AT_ONCE).map(run));
-}
+const FOUND_MAX = 200;
 
 /** Open work the current person can see that mentions one of a decision's watch terms. */
 export async function openWorkMentioning({ watchTerms, anchors }) {
@@ -35,21 +32,18 @@ export async function openWorkMentioning({ watchTerms, anchors }) {
  * work items at once would be noise. Work someone has already judged keeps its verdict.
  */
 export async function flagOpenWork(decision, actor) {
-  const standing = standingChecks(await repo.checksForDecision(decision.id, 1000));
+  const inForce = repo.ACTIVE_STATUSES.includes(decision.status);
+  const [checks, found] = await Promise.all([repo.checksForDecision(decision.id, 1000), inForce ? openWorkMentioning(decision) : []]);
+  const standing = standingChecks(checks);
   // A flag raised for a word the decision no longer watches for has nothing behind it.
   const outdated = standing.filter((check) => check.verdict === 'flagged' && !check.matchedTerms.some((term) => decision.watchTerms.includes(term)));
-  await inBatches(outdated, (check) => repo.deleteFlag(decision.id, check.issueId));
-  if (!repo.ACTIVE_STATUSES.includes(decision.status)) {
-    await publishStatus(outdated.map((check) => check.issueId));
-    return { found: [], flagged: 0 };
-  }
-
-  const found = await openWorkMentioning(decision);
   const known = new Set(standing.filter((check) => !outdated.includes(check)).map((check) => String(check.issueId)));
   const fresh = found.filter((issue) => !known.has(issue.id));
+
+  await repo.deleteFlags(outdated);
   // Lists show the newest check first, so the work people touched last is recorded last.
-  await inBatches([...fresh].reverse(), (issue) =>
-    repo.insertFlagOnce({
+  await repo.insertFlags(
+    [...fresh].reverse().map((issue) => ({
       decisionId: decision.id,
       issueId: issue.id,
       issueKey: issue.key,
@@ -57,21 +51,34 @@ export async function flagOpenWork(decision, actor) {
       explanation: mentions(issue.terms),
       matchedTerms: issue.terms,
       actor: null,
-    })
+    }))
   );
-  if (fresh.length) await repo.logEvent(decision.id, 'swept', actor, { flagged: fresh.length });
-  await publishStatus([...outdated.map((check) => check.issueId), ...fresh.map((issue) => issue.id)]);
+  await Promise.all([
+    fresh.length ? repo.logEvent(decision.id, 'swept', actor, { flagged: fresh.length }) : null,
+    publishStatus([...outdated.map((check) => check.issueId), ...fresh.map((issue) => issue.id)]),
+  ]);
   return { found, flagged: fresh.length };
 }
 
-/** For use right after a decision is saved: the decision stands even when this check fails. */
-export async function flagOpenWorkAfterSave(decision, actor) {
-  try {
-    return await flagOpenWork(decision, actor);
-  } catch (error) {
-    console.warn('Could not check open work against', decision.key, error?.message || error);
-    return { found: [], flagged: 0 };
-  }
+const NOTHING_FOUND = { found: [], flagged: 0 };
+
+/**
+ * What follows every save: the graph gets its copy, open work is checked, and open pages are told.
+ * The decision stands even when one of these fails. `also` names decisions the save changed on
+ * the side, such as the one that was replaced.
+ */
+export async function afterSave(decision, actor, { sweep = true, also = [] } = {}) {
+  const [openWork] = await Promise.all([
+    sweep
+      ? flagOpenWork(decision, actor).catch((error) => {
+          console.warn('Could not check open work against', decision.key, error?.message || error);
+          return NOTHING_FOUND;
+        })
+      : NOTHING_FOUND,
+    publish([decision, ...also]),
+    announce(HUB_CHANNEL),
+  ]);
+  return openWork;
 }
 
 /**
@@ -87,10 +94,8 @@ export async function findPastDecisions(projectId) {
     throw new InputError('Pick a space you can see.');
   }
   const [{ issues, more }, site] = await Promise.all([searchDiscussions(decisionTalkJql(project.id), { max: DISCUSSIONS_MAX }), getSite()]);
-  const found = issues.flatMap(pastDecisions);
-  let added = 0;
-  await inBatches(found, async (candidate) => {
-    if (await repo.insertCandidate({ ...candidate, sourceUrl: issueUrl(site, candidate.issueKey) })) added += 1;
-  });
-  return { project: { key: project.key, name: project.name }, read: issues.length, more, found: found.length, added };
+  const everything = issues.flatMap(pastDecisions);
+  const found = everything.slice(0, FOUND_MAX);
+  const added = await repo.insertCandidates(found.map((candidate) => ({ ...candidate, sourceUrl: issueUrl(site, candidate.issueKey) })));
+  return { project: { key: project.key, name: project.name }, read: issues.length, more: more || everything.length > found.length, found: found.length, added };
 }

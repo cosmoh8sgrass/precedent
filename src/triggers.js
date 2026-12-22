@@ -41,10 +41,8 @@ function flagComment(fresh, site) {
 export async function onIssueEvent(event, context) {
   const issueRef = event?.issue?.id || event?.issue?.key;
   if (!issueRef) return;
-  await ensureSchema();
-  const settings = await getSettings();
   const cloudId = cloudIdFrom(context);
-  if (cloudId) await rememberSite({ cloudId });
+  const [settings] = await Promise.all([getSettings(), ensureSchema(), cloudId ? rememberSite({ cloudId }) : null]);
 
   const created = event.eventType === 'avi:jira:created:issue';
   const changes = event.changelog?.items;
@@ -122,11 +120,9 @@ async function captureCandidate({ text: body, sourceType, sourceRef, issue, auth
 /** Runs when someone comments: decisions get made in threads, so that is where we listen. */
 export async function onCommentEvent(event, context) {
   if (!event?.comment?.id || !event?.issue?.id) return;
-  await ensureSchema();
-  const settings = await getSettings();
-  if (!settings.detectDecisions) return;
   const cloudId = cloudIdFrom(context);
-  if (cloudId) await rememberSite({ cloudId });
+  const [settings] = await Promise.all([getSettings(), ensureSchema(), cloudId ? rememberSite({ cloudId }) : null]);
+  if (!settings.detectDecisions) return;
 
   // Our own flag comments talk about decisions; never feed them back into the inbox.
   if (event.comment.author?.accountType === 'app') return;
@@ -154,17 +150,16 @@ export async function onLifecycle(event, context) {
 /** Daily: keep the copies held in the Teamwork Graph and on work items in step with the source of truth. */
 export async function dailySweep() {
   await ensureSchema();
-  const graph = await syncAll();
-  report('daily-sweep', { ...graph, statuses: await publishAllStatuses() });
+  const [graph, statuses] = await Promise.all([syncAll(), publishAllStatuses()]);
+  report('daily-sweep', { ...graph, statuses });
 }
 
 /** Badge on the collapsed work item panel, so a conflict is visible without opening anything. */
 export async function issueContextStatus(payload) {
   try {
-    await ensureSchema();
-    const issueRef = payload?.extension?.issue?.id || payload?.extension?.issue?.key;
-    if (!issueRef) return {};
-    const evaluation = await evaluateIssue({ issueIdOrKey: issueRef, cloudId: payload.cloudId, asUser: false });
+    const { id, key } = payload?.extension?.issue || {};
+    if (!id && !key) return {};
+    const [evaluation] = await Promise.all([evaluateIssue({ issueIdOrKey: id || key, issueId: id, cloudId: payload.cloudId, asUser: false }), ensureSchema()]);
     const { conflict, flagged, applies, acknowledged, clear } = evaluation.tally;
     if (conflict) return { status: { type: 'lozenge', value: { label: `${conflict} conflict${conflict > 1 ? 's' : ''}`, type: 'removed' } } };
     if (flagged) return { status: { type: 'lozenge', value: { label: `${flagged} to review`, type: 'moved' } } };

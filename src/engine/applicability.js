@@ -1,79 +1,76 @@
 import { getIssue, needsConsent } from '../jira.js';
-import { workContext } from '../graph/twg.js';
-import { ACTIVE_STATUSES, deleteFlag, findAnchors, insertFlagOnce, latestChecksForIssue, listDecisions, logEvent } from '../db/repo.js';
+import { ancestorsAbove, workContext } from '../graph/twg.js';
+import { ACTIVE_STATUSES, deleteFlags, insertFlags, latestChecksForIssue, listDecisions, logEvents } from '../db/repo.js';
 import { assess } from './assess.js';
 
+const asRelative = ({ id, key, summary }) => ({ id: String(id), key, summary });
+
+/** The parent of a work item's parent, from Jira, so an epic-level decision reaches subtasks even without the graph. */
+async function grandparentOf(issue, asUser) {
+  try {
+    const { parent } = await getIssue(issue.parent.id, { asUser, fields: 'parent' });
+    return parent ? [asRelative(parent)] : [];
+  } catch (error) {
+    if (needsConsent(error)) throw error;
+    console.warn('Could not read parent of', issue.parent.key, error.message);
+    return [];
+  }
+}
+
 /**
- * Collects every graph node that can hand a decision down to this work item.
+ * The relationships through which a work item can inherit a decision.
  *
  * Teamwork Graph relationships and the ones on the work item's own Jira fields are combined.
  * The graph reaches further (goals, more levels of hierarchy) but indexes a new work item a few
  * minutes after it is created, and a relationship it has not caught up on must not hide an
  * inherited decision. Event triggers have no user to query the graph as, so they use Jira alone.
+ *
+ * reading and knowingId are promises: the graph is asked as soon as the id is known, without
+ * waiting for Jira to return the work item.
  */
-async function collectSources(issue, cloudId, asUser) {
-  const sources = [{ kind: 'issue', ref: issue.id, via: { kind: 'direct', label: issue.key } }];
-  const graph = asUser && cloudId ? await workContext(cloudId, issue.id) : null;
-
-  const fromJira = { ancestors: [], blockers: issue.links.filter((l) => l.relation === 'blocker'), linked: issue.links.filter((l) => l.relation === 'linked') };
-  if (issue.parent) {
-    fromJira.ancestors.push({ id: issue.parent.id, key: issue.parent.key, summary: issue.parent.summary });
-    // One extra hop so an epic-level decision reaches subtasks even without the graph.
-    if (!graph?.ancestors.length) {
-      try {
-        const parent = await getIssue(issue.parent.id, { asUser });
-        if (parent.parent) fromJira.ancestors.push({ id: parent.parent.id, key: parent.parent.key, summary: parent.parent.summary });
-      } catch (error) {
-        if (needsConsent(error)) throw error;
-        console.warn('Could not read parent of', issue.parent.key, error.message);
-      }
-    }
-  }
+async function relationshipsOf(reading, knowingId, cloudId, asUser) {
+  const useGraph = Boolean(asUser && cloudId);
+  const around = useGraph ? knowingId.then((id) => workContext(cloudId, id)) : null;
+  const above = reading.then((issue) =>
+    issue.parent ? Promise.all([useGraph ? ancestorsAbove(cloudId, issue.parent.id) : [], grandparentOf(issue, asUser)]) : [[], []]
+  );
+  const [issue, graph, [graphAbove, jiraAbove]] = await Promise.all([reading, around, above]);
 
   let added = 0;
-  const combine = (fromGraph, extra) => {
+  const combine = (fromGraph, fromJira) => {
     const out = [...fromGraph];
-    for (const item of extra) {
+    for (const item of fromJira) {
       if (out.some((known) => String(known.id) === String(item.id))) continue;
       out.push(item);
       added += 1;
     }
     return out;
   };
-
   const context = {
-    ancestors: combine(graph?.ancestors || [], fromJira.ancestors),
-    blockers: combine(graph?.blockers || [], fromJira.blockers),
-    linked: combine(graph?.linked || [], fromJira.linked),
+    ancestors: combine([...(graph?.parents || []), ...graphAbove], [...(issue.parent ? [asRelative(issue.parent)] : []), ...jiraAbove]),
+    blockers: combine(graph?.blockers || [], issue.links.filter((l) => l.relation === 'blocker')),
+    linked: combine(graph?.linked || [], issue.links.filter((l) => l.relation === 'linked')),
     goals: graph?.goals || [],
   };
   // Says where the relationships shown to the person were read from, so the label stays true.
   context.source = !graph ? 'jira' : added ? 'mixed' : 'teamwork-graph';
+  return context;
+}
 
-  for (const item of context.ancestors) {
-    sources.push({ kind: 'issue', ref: item.id, via: { kind: 'parent', label: item.key, detail: item.summary } });
-  }
-  for (const item of context.blockers) {
-    sources.push({ kind: 'issue', ref: item.id, via: { kind: 'blocker', label: item.key, detail: item.summary } });
-  }
-  for (const item of context.linked) {
-    sources.push({ kind: 'issue', ref: item.id, via: { kind: 'linked', label: item.key, detail: item.summary } });
-  }
-  for (const goal of context.goals) {
-    sources.push({ kind: 'goal', ref: goal.ari, via: { kind: 'goal', label: goal.name, url: goal.url } });
-  }
-  for (const component of issue.components) {
-    sources.push({ kind: 'component', ref: component.toLowerCase(), via: { kind: 'component', label: component } });
-  }
-  for (const label of issue.labels) {
-    sources.push({ kind: 'label', ref: label.toLowerCase(), via: { kind: 'label', label } });
-  }
-  if (issue.project) {
-    sources.push({ kind: 'project', ref: issue.project.id, via: { kind: 'project', label: issue.project.name || issue.project.key } });
-  }
-  sources.push({ kind: 'global', ref: '*', via: { kind: 'global', label: 'Everyone' } });
-
-  return { sources, context };
+/** Every place a decision can be recorded and reach this work item from: { kind, ref, via }. */
+function sourcesOf(issue, context) {
+  const related = (kind) => (item) => ({ kind: 'issue', ref: item.id, via: { kind, label: item.key, detail: item.summary } });
+  return [
+    { kind: 'issue', ref: issue.id, via: { kind: 'direct', label: issue.key } },
+    ...context.ancestors.map(related('parent')),
+    ...context.blockers.map(related('blocker')),
+    ...context.linked.map(related('linked')),
+    ...context.goals.map((goal) => ({ kind: 'goal', ref: goal.ari, via: { kind: 'goal', label: goal.name, url: goal.url } })),
+    ...issue.components.map((component) => ({ kind: 'component', ref: component.toLowerCase(), via: { kind: 'component', label: component } })),
+    ...issue.labels.map((label) => ({ kind: 'label', ref: label.toLowerCase(), via: { kind: 'label', label } })),
+    ...(issue.project ? [{ kind: 'project', ref: issue.project.id, via: { kind: 'project', label: issue.project.name || issue.project.key } }] : []),
+    { kind: 'global', ref: '*', via: { kind: 'global', label: 'Everyone' } },
+  ];
 }
 
 /**
@@ -83,28 +80,38 @@ async function collectSources(issue, cloudId, asUser) {
  * from in the graph. Decisions that are not anchored still surface when the item mentions one
  * of their watch terms, or reads like them (BM25), because the dangerous conflicts are the
  * ones nobody thought to link. A decision someone has given a verdict on stays as well.
+ *
+ * Pass issueId when it is known: then nothing below waits for Jira to return the work item.
  */
-export async function evaluateIssue({ issueIdOrKey, cloudId, asUser = false, issue: known = null }) {
-  const issue = known || (await getIssue(issueIdOrKey, { asUser }));
-  const { sources, context } = await collectSources(issue, cloudId, asUser);
+export async function evaluateIssue({ issueIdOrKey, issueId = null, cloudId, asUser = false, issue: known = null }) {
+  const reading = known ? Promise.resolve(known) : getIssue(issueIdOrKey, { asUser });
+  const id = known?.id || issueId || (/^\d+$/.test(String(issueIdOrKey)) ? issueIdOrKey : null);
+  const knowingId = id ? Promise.resolve(String(id)) : reading.then((issue) => issue.id);
 
-  const [anchors, active, checks] = await Promise.all([
-    findAnchors(sources.map(({ kind, ref }) => ({ kind, ref }))),
+  const [issue, context, active, checks] = await Promise.all([
+    reading,
+    relationshipsOf(reading, knowingId, cloudId, asUser),
     listDecisions({ statuses: ACTIVE_STATUSES }),
-    latestChecksForIssue(issue.id),
+    knowingId.then(latestChecksForIssue),
   ]);
 
+  const waysIn = new Map();
+  for (const { kind, ref, via } of sourcesOf(issue, context)) {
+    const place = `${kind}:${ref}`;
+    waysIn.set(place, [...(waysIn.get(place) || []), via]);
+  }
   const viaByDecision = new Map();
-  for (const anchor of anchors) {
-    const matching = sources.filter((s) => s.kind === anchor.kind && String(s.ref) === String(anchor.ref));
-    const list = viaByDecision.get(anchor.decisionId) || [];
-    for (const source of matching) {
-      if (!list.some((v) => v.kind === source.via.kind && v.label === source.via.label)) list.push(source.via);
+  for (const decision of active) {
+    const via = [];
+    for (const anchor of decision.anchors) {
+      for (const way of waysIn.get(`${anchor.kind}:${anchor.ref}`) || []) {
+        if (!via.some((v) => v.kind === way.kind && v.label === way.label)) via.push(way);
+      }
     }
-    viaByDecision.set(anchor.decisionId, list);
+    if (via.length) viaByDecision.set(decision.id, via);
   }
 
-  return { issue, context, ...assess({ issue, active, viaByDecision, checks }) };
+  return { issue, context, stamp: checks.stamp, ...assess({ issue, active, viaByDecision, checks: checks.latest }) };
 }
 
 export const mentions = (terms) => `Mentions ${terms.map((t) => `"${t}"`).join(', ')}, which this decision watches for.`;
@@ -114,22 +121,18 @@ export const mentions = (terms) => `Mentions ${terms.map((t) => `"${t}"`).join('
  * Returns the newly flagged items so the caller can notify people once, not on every edit.
  */
 export async function persistFlags(evaluation, actor = null) {
-  const fresh = [];
-  for (const item of evaluation.items) {
-    if (item.state !== 'flagged' || item.check) continue;
-    const inserted = await insertFlagOnce({
-      decisionId: item.decision.id,
-      issueId: evaluation.issue.id,
-      issueKey: evaluation.issue.key,
-      issueSummary: evaluation.issue.summary,
-      explanation: mentions(item.signal),
-      matchedTerms: item.signal,
-      actor,
-    });
-    if (!inserted) continue;
-    await logEvent(item.decision.id, 'flagged', actor, { issueKey: evaluation.issue.key, terms: item.signal });
-    fresh.push(item);
-  }
+  const { issue } = evaluation;
+  const unseen = evaluation.items.filter((item) => item.state === 'flagged' && !item.check);
+  // One statement per flag, because each one has to say for itself whether this run raised it.
+  const raised = await Promise.all(
+    unseen.map((item) =>
+      insertFlags([
+        { decisionId: item.decision.id, issueId: issue.id, issueKey: issue.key, issueSummary: issue.summary, explanation: mentions(item.signal), matchedTerms: item.signal, actor },
+      ])
+    )
+  );
+  const fresh = unseen.filter((_, index) => raised[index] === 1);
+  await logEvents(fresh.map((item) => ({ decisionId: item.decision.id, type: 'flagged', actor, detail: { issueKey: issue.key, terms: item.signal } })));
   return fresh;
 }
 
@@ -139,6 +142,6 @@ export async function persistFlags(evaluation, actor = null) {
  * raised again if the watch term comes back.
  */
 export async function clearStaleFlags(evaluation) {
-  for (const decisionId of evaluation.staleFlags) await deleteFlag(decisionId, evaluation.issue.id);
+  await deleteFlags(evaluation.staleFlags.map((decisionId) => ({ decisionId, issueId: evaluation.issue.id })));
   return evaluation.staleFlags;
 }

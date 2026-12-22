@@ -61,8 +61,8 @@ function simplifyIssue(raw) {
   };
 }
 
-export async function getIssue(idOrKey, { asUser = false } = {}) {
-  const response = await client(asUser).requestJira(route`/rest/api/3/issue/${idOrKey}?fields=${ISSUE_FIELDS}`, {
+export async function getIssue(idOrKey, { asUser = false, fields = ISSUE_FIELDS } = {}) {
+  const response = await client(asUser).requestJira(route`/rest/api/3/issue/${idOrKey}?fields=${fields}`, {
     headers: { Accept: 'application/json' },
   });
   return simplifyIssue(await readJson(response, `Reading issue ${idOrKey}`));

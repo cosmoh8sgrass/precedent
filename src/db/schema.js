@@ -101,18 +101,24 @@ const migrations = migrationRunner
   .enqueue('v006_checks_dedupe_column', 'ALTER TABLE checks ADD COLUMN IF NOT EXISTS dedupe_key VARCHAR(96) NULL')
   .enqueue('v007_checks_dedupe_index', 'CREATE UNIQUE INDEX IF NOT EXISTS uq_checks_dedupe ON checks (dedupe_key)');
 
-let ready = false;
+let checked = null;
 
 /**
- * Applies pending migrations. Called from the install trigger and lazily before every data
- * access, because a user can open the app before the install event has been processed.
+ * Applies pending migrations once per running container. Resolves to true when there was something
+ * to apply. Called from the install trigger, beside every request (a user can open the app before
+ * the install event has been processed), and by a query that failed, which may have run too early.
  */
-export async function ensureSchema() {
-  if (ready) return;
-  const applied = await kvs.get(VERSION_KEY);
-  if (applied !== SCHEMA_VERSION) {
-    await migrations.run();
-    await kvs.set(VERSION_KEY, SCHEMA_VERSION);
-  }
-  ready = true;
+export function ensureSchema() {
+  checked ||= bringUpToDate().catch((error) => {
+    checked = null;
+    throw error;
+  });
+  return checked;
+}
+
+async function bringUpToDate() {
+  if ((await kvs.get(VERSION_KEY)) === SCHEMA_VERSION) return false;
+  await migrations.run();
+  await kvs.set(VERSION_KEY, SCHEMA_VERSION);
+  return true;
 }

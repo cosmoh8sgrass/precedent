@@ -24,15 +24,28 @@ const NUMBER_MARK_KEY = 'decisions:highest-number';
 
 const numberMark = async () => Number(await kvs.get(NUMBER_MARK_KEY)) || 0;
 
-async function raiseNumberMark(number) {
-  if (number > (await numberMark())) await kvs.set(NUMBER_MARK_KEY, number);
+async function raiseNumberMark(number, mark = null) {
+  if (number > (mark ?? (await numberMark()))) await kvs.set(NUMBER_MARK_KEY, number);
 }
 
-async function query(text, params = []) {
-  await ensureSchema();
+async function run(text, params) {
   const statement = sql.prepare(text);
   const result = await (params.length ? statement.bindParams(...params) : statement).execute();
   return result.rows;
+}
+
+/**
+ * Every query is a network round trip, so none waits for the schema check to answer first: the
+ * tables are there on all but the very first request. When they are not, the query fails, the
+ * migrations are applied and it is asked again.
+ */
+async function query(text, params = []) {
+  try {
+    return await run(text, params);
+  } catch (error) {
+    if (await ensureSchema()) return run(text, params);
+    throw error;
+  }
 }
 
 const placeholders = (items) => items.map(() => '?').join(', ');
@@ -82,67 +95,107 @@ const toCheck = (row) => ({
   createdAt: row.created_at,
 });
 
-async function attachAnchors(decisions) {
-  if (!decisions.length) return decisions;
-  const ids = decisions.map((d) => d.id);
-  const rows = await query(`SELECT * FROM anchors WHERE decision_id IN (${placeholders(ids)}) ORDER BY id`, ids);
+function withAnchors(rows, anchorRows) {
   const byDecision = new Map();
-  for (const row of rows) {
+  for (const row of anchorRows) {
     const list = byDecision.get(row.decision_id) || [];
     list.push(toAnchor(row));
     byDecision.set(row.decision_id, list);
   }
-  for (const d of decisions) d.anchors = byDecision.get(d.id) || [];
-  return decisions;
+  return rows.map((row) => ({ ...toDecision(row), anchors: byDecision.get(row.id) || [] }));
 }
 
 // ---- decisions -------------------------------------------------------------------------------
 
-export async function insertDecision(input) {
-  const timestamp = now();
-  const values = [
-    input.title,
-    input.statement,
-    input.rationale || null,
-    JSON.stringify(input.alternatives || []),
-    input.consequences || null,
-    input.status || 'accepted',
-    JSON.stringify(input.watchTerms || []),
-    JSON.stringify(input.tags || []),
-    JSON.stringify(input.deciders || []),
-    input.decidedAt || timestamp,
-    input.reviewBy || null,
-    input.sourceType || 'manual',
-    input.sourceRef || null,
-    input.sourceUrl || null,
-    input.createdBy || null,
-    timestamp,
-    timestamp,
-    input.isSample ? 1 : 0,
-  ];
+const DECISION_COLUMNS =
+  'id, title, statement, rationale, alternatives, consequences, status, watch_terms, tags, deciders, decided_at, ' +
+  'review_by, source_type, source_ref, source_url, created_by, created_at, updated_at, seq, is_sample';
 
+/** The table row for a new decision. What was just written does not have to be read back. */
+function rowFor(id, input, timestamp) {
+  return {
+    id,
+    title: input.title,
+    statement: input.statement,
+    rationale: input.rationale || null,
+    alternatives: JSON.stringify(input.alternatives || []),
+    consequences: input.consequences || null,
+    status: input.status || 'accepted',
+    watch_terms: JSON.stringify(input.watchTerms || []),
+    tags: JSON.stringify(input.tags || []),
+    deciders: JSON.stringify(input.deciders || []),
+    decided_at: input.decidedAt || timestamp,
+    review_by: input.reviewBy || null,
+    source_type: input.sourceType || 'manual',
+    source_ref: input.sourceRef || null,
+    source_url: input.sourceUrl || null,
+    created_by: input.createdBy || null,
+    created_at: timestamp,
+    updated_at: timestamp,
+    seq: 1,
+    is_sample: input.isSample ? 1 : 0,
+  };
+}
+
+const cleanAnchors = (anchors) => {
+  const byPlace = new Map();
+  for (const anchor of anchors || []) {
+    if (!anchor?.kind) continue;
+    const ref = String(anchor.ref ?? (anchor.kind === 'global' ? '*' : '')).trim();
+    const place = `${anchor.kind}:${ref}`;
+    if (!ref || byPlace.has(place)) continue;
+    byPlace.set(place, { kind: anchor.kind, ref, label: anchor.label ? String(anchor.label).slice(0, 255) : null });
+  }
+  return [...byPlace.values()];
+};
+
+async function insertAnchors(pairs) {
+  if (!pairs.length) return;
+  await query(
+    `INSERT INTO anchors (decision_id, kind, ref, label) VALUES ${pairs.map(() => '(?, ?, ?, ?)').join(', ')}`,
+    pairs.flatMap(({ decisionId, kind, ref, label }) => [decisionId, kind, ref, label])
+  );
+}
+
+/**
+ * Stores several new decisions in the order given, numbered one after another. `created` is what
+ * the activity log says about each of them.
+ */
+export async function insertDecisions(inputs, created = (decision) => ({ source: decision.sourceType })) {
+  if (!inputs.length) return [];
+  const timestamp = now();
+  let mark = 0;
   // The id is the number people see and quote (PRC-12), so it is handed out here, one after
   // another, and never twice. The database's own counter jumps by tens of thousands between its
   // servers.
-  let id = null;
-  for (let attempt = 0; attempt < 6 && id === null; attempt += 1) {
-    const [[{ highest }], mark] = await Promise.all([query('SELECT COALESCE(MAX(id), 0) AS highest FROM decisions'), numberMark()]);
-    const next = Math.max(Number(highest), mark) + 1;
-    const rows = await query(
-      `INSERT IGNORE INTO decisions
-        (id, title, statement, rationale, alternatives, consequences, status, watch_terms, tags, deciders, decided_at,
-         review_by, source_type, source_ref, source_url, created_by, created_at, updated_at, seq, is_sample)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-      [next, ...values]
+  let rows = null;
+  for (let attempt = 0; attempt < 6 && !rows; attempt += 1) {
+    const [[{ highest }], known] = await Promise.all([query('SELECT COALESCE(MAX(id), 0) AS highest FROM decisions'), numberMark()]);
+    mark = known;
+    const first = Math.max(Number(highest), mark) + 1;
+    const wanted = inputs.map((input, index) => rowFor(first + index, input, timestamp));
+    const stored = await query(
+      `INSERT IGNORE INTO decisions (${DECISION_COLUMNS}) VALUES ${wanted.map((row) => `(${placeholders(Object.keys(row))})`).join(', ')}`,
+      wanted.flatMap((row) => Object.values(row))
     );
-    // Nothing inserted means someone else recorded a decision at the same moment and took the number.
-    if (rows.affectedRows === 1) id = next;
+    if (stored.affectedRows === wanted.length) rows = wanted;
+    // Someone else recorded a decision at the same moment and took one of the numbers. What did
+    // get stored is taken back and the whole batch is numbered again.
+    else if (stored.affectedRows) await query(`DELETE FROM decisions WHERE created_at = ? AND id IN (${placeholders(wanted)})`, [timestamp, ...wanted.map((row) => row.id)]);
   }
-  if (id === null) throw new Error('Could not allocate a decision number');
-  await raiseNumberMark(id);
+  if (!rows) throw new Error('Could not allocate a decision number');
 
-  await replaceAnchors(id, input.anchors || []);
-  return getDecision(id);
+  const anchors = rows.flatMap((row, index) => cleanAnchors(inputs[index].anchors).map((anchor) => ({ ...anchor, decisionId: row.id })));
+  const decisions = rows.map((row) => ({
+    ...toDecision(row),
+    anchors: anchors.filter((a) => a.decisionId === row.id).map((a) => ({ ...a, label: a.label || a.ref })),
+  }));
+  await Promise.all([
+    raiseNumberMark(rows.at(-1).id, mark),
+    insertAnchors(anchors),
+    logEvents(decisions.map((d) => ({ decisionId: d.id, type: 'created', actor: d.createdBy, detail: created(d) }))),
+  ]);
+  return decisions;
 }
 
 const COLUMN_BY_FIELD = {
@@ -175,29 +228,44 @@ export async function updateDecision(id, patch) {
   // seq is the update sequence number the Teamwork Graph uses for last-write-wins.
   sets.push('updated_at = ?', 'seq = seq + 1');
   params.push(now(), id);
-  await query(`UPDATE decisions SET ${sets.join(', ')} WHERE id = ?`, params);
-  if (patch.anchors !== undefined) await replaceAnchors(id, patch.anchors);
+  await Promise.all([
+    query(`UPDATE decisions SET ${sets.join(', ')} WHERE id = ?`, params),
+    patch.anchors !== undefined ? replaceAnchors(id, patch.anchors) : null,
+  ]);
   return getDecision(id);
 }
 
-export async function getDecision(id) {
-  const rows = await query('SELECT * FROM decisions WHERE id = ?', [id]);
-  if (!rows.length) return null;
-  const [decision] = await attachAnchors([toDecision(rows[0])]);
-  return decision;
-}
+export const getDecision = async (id) => (await getDecisions([id]))[0] || null;
 
 export async function getDecisions(ids) {
   if (!ids.length) return [];
-  const rows = await query(`SELECT * FROM decisions WHERE id IN (${placeholders(ids)})`, ids);
-  return attachAnchors(rows.map(toDecision));
+  const list = placeholders(ids);
+  return withAnchors(
+    ...(await Promise.all([query(`SELECT * FROM decisions WHERE id IN (${list})`, ids), query(`SELECT * FROM anchors WHERE decision_id IN (${list}) ORDER BY id`, ids)]))
+  );
 }
 
 export async function listDecisions({ statuses } = {}) {
-  const rows = statuses?.length
-    ? await query(`SELECT * FROM decisions WHERE status IN (${placeholders(statuses)}) ORDER BY decided_at DESC, id DESC`, statuses)
-    : await query('SELECT * FROM decisions ORDER BY decided_at DESC, id DESC');
-  return attachAnchors(rows.map(toDecision));
+  // Both at once: the anchors do not have to wait for the ids of their decisions.
+  if (!statuses?.length) {
+    return withAnchors(...(await Promise.all([query('SELECT * FROM decisions ORDER BY decided_at DESC, id DESC'), query('SELECT * FROM anchors ORDER BY id')])));
+  }
+  const list = placeholders(statuses);
+  return withAnchors(
+    ...(await Promise.all([
+      query(`SELECT * FROM decisions WHERE status IN (${list}) ORDER BY decided_at DESC, id DESC`, statuses),
+      query(`SELECT * FROM anchors WHERE decision_id IN (SELECT id FROM decisions WHERE status IN (${list})) ORDER BY id`, statuses),
+    ]))
+  );
+}
+
+/** What replaced what, for drawing how a decision changed over time. Holds only decisions that were part of a change. */
+export async function replacements() {
+  const rows = await query(
+    `SELECT id, title, status, decided_at, superseded_by FROM decisions
+     WHERE superseded_by IS NOT NULL OR id IN (SELECT superseded_by FROM decisions WHERE superseded_by IS NOT NULL)`
+  );
+  return rows.map((row) => ({ id: row.id, key: decisionKey(row.id), title: row.title, status: row.status, decidedAt: row.decided_at || null, supersededBy: row.superseded_by || null }));
 }
 
 export async function deleteDecisions(ids) {
@@ -205,48 +273,23 @@ export async function deleteDecisions(ids) {
   // Also covers decisions recorded before numbers were tracked, and a mark that was never written.
   await raiseNumberMark(Math.max(...ids.map(Number)));
   const list = placeholders(ids);
-  await query(`DELETE FROM anchors WHERE decision_id IN (${list})`, ids);
-  await query(`DELETE FROM checks WHERE decision_id IN (${list})`, ids);
-  await query(`DELETE FROM events WHERE decision_id IN (${list})`, ids);
-  await query(`UPDATE candidates SET decision_id = NULL, status = ? WHERE decision_id IN (${list})`, ['new', ...ids]);
-  await query(`UPDATE decisions SET superseded_by = NULL, status = ? WHERE superseded_by IN (${list})`, ['accepted', ...ids]);
+  await Promise.all([
+    query(`DELETE FROM anchors WHERE decision_id IN (${list})`, ids),
+    query(`DELETE FROM checks WHERE decision_id IN (${list})`, ids),
+    query(`DELETE FROM events WHERE decision_id IN (${list})`, ids),
+    query(`UPDATE candidates SET decision_id = NULL, status = ? WHERE decision_id IN (${list})`, ['new', ...ids]),
+    query(`UPDATE decisions SET superseded_by = NULL, status = ? WHERE superseded_by IN (${list})`, ['accepted', ...ids]),
+  ]);
   await query(`DELETE FROM decisions WHERE id IN (${list})`, ids);
 }
 
 export const deleteDecision = (id) => deleteDecisions([id]);
 
-export async function predecessorsOf(id) {
-  const rows = await query('SELECT * FROM decisions WHERE superseded_by = ? ORDER BY id', [id]);
-  return rows.map(toDecision);
-}
-
 // ---- anchors ---------------------------------------------------------------------------------
 
-export async function replaceAnchors(decisionId, anchors) {
+async function replaceAnchors(decisionId, anchors) {
   await query('DELETE FROM anchors WHERE decision_id = ?', [decisionId]);
-  const seen = new Set();
-  for (const anchor of anchors) {
-    if (!anchor?.kind) continue;
-    const ref = String(anchor.ref ?? (anchor.kind === 'global' ? '*' : '')).trim();
-    const dedupe = `${anchor.kind}:${ref}`;
-    if (!ref || seen.has(dedupe)) continue;
-    seen.add(dedupe);
-    await query('INSERT INTO anchors (decision_id, kind, ref, label) VALUES (?, ?, ?, ?)', [
-      decisionId,
-      anchor.kind,
-      ref,
-      anchor.label ? String(anchor.label).slice(0, 255) : null,
-    ]);
-  }
-}
-
-/** Finds anchors matching any of the given [{ kind, ref }] pairs. */
-export async function findAnchors(pairs) {
-  if (!pairs.length) return [];
-  const clauses = pairs.map(() => '(kind = ? AND ref = ?)').join(' OR ');
-  const params = pairs.flatMap((p) => [p.kind, String(p.ref)]);
-  const rows = await query(`SELECT * FROM anchors WHERE ${clauses}`, params);
-  return rows.map(toAnchor);
+  await insertAnchors(cleanAnchors(anchors).map((anchor) => ({ ...anchor, decisionId })));
 }
 
 // ---- checks ----------------------------------------------------------------------------------
@@ -271,16 +314,21 @@ export async function insertCheck(check) {
   return rows.insertId;
 }
 
+const flagKey = (decisionId, issueId) => `flag:${decisionId}:${issueId}`;
+
 /**
- * Records an automatic flag unless this decision was already flagged on this work item.
- * Returns true only for the run that actually inserted it, so one flag means one notification.
+ * Records automatic flags, each unless its decision was already flagged on that work item.
+ * Returns how many were new. The unique key makes the database the judge, so two runs that see
+ * the same edit cannot both count it. Later entries in the list count as the more recent ones.
  */
-export async function insertFlagOnce(check) {
+export async function insertFlags(checks) {
+  if (!checks.length) return 0;
+  const start = Date.now();
   const rows = await query(
     `INSERT IGNORE INTO checks
       (decision_id, issue_id, issue_key, issue_summary, verdict, source, explanation, matched_terms, actor, created_at, dedupe_key)
-     VALUES (?, ?, ?, ?, 'flagged', 'rule', ?, ?, ?, ?, ?)`,
-    [
+     VALUES ${checks.map(() => "(?, ?, ?, ?, 'flagged', 'rule', ?, ?, ?, ?, ?)").join(', ')}`,
+    checks.flatMap((check, index) => [
       check.decisionId,
       String(check.issueId),
       check.issueKey,
@@ -288,20 +336,28 @@ export async function insertFlagOnce(check) {
       check.explanation || null,
       JSON.stringify(check.matchedTerms || []),
       check.actor || null,
-      now(),
-      `flag:${check.decisionId}:${check.issueId}`,
-    ]
+      new Date(start + index).toISOString(),
+      flagKey(check.decisionId, check.issueId),
+    ])
   );
-  return rows.affectedRows === 1;
+  return rows.affectedRows;
 }
 
+/** One flag. True only for the run that actually recorded it, so one flag means one notification. */
+export const insertFlagOnce = async (check) => (await insertFlags([check])) === 1;
+
 /** Removes the automatic flag of one decision on one work item, and nothing anyone decided. */
-export async function deleteFlag(decisionId, issueId) {
-  await query("DELETE FROM checks WHERE dedupe_key = ? AND verdict = 'flagged'", [`flag:${decisionId}:${issueId}`]);
+export const deleteFlag = (decisionId, issueId) => deleteFlags([{ decisionId, issueId }]);
+
+export async function deleteFlags(pairs) {
+  if (!pairs.length) return;
+  const keys = pairs.map((pair) => flagKey(pair.decisionId, pair.issueId));
+  await query(`DELETE FROM checks WHERE verdict = 'flagged' AND dedupe_key IN (${placeholders(keys)})`, keys);
 }
 
 /**
- * Latest check per decision for one issue: { [decisionId]: check }.
+ * Latest check per decision for one issue, and a stamp that changes whenever something is logged
+ * on, or cleared from, the work item: { latest: { [decisionId]: check }, stamp }.
  * Ordered by time, not id: the database hands out ids in blocks per server, so a newer row can
  * carry a lower id than an older one.
  */
@@ -309,24 +365,31 @@ export async function latestChecksForIssue(issueId) {
   const rows = await query('SELECT * FROM checks WHERE issue_id = ? ORDER BY created_at ASC, id ASC', [String(issueId)]);
   const latest = {};
   for (const row of rows) latest[row.decision_id] = toCheck(row);
-  return latest;
+  return { latest, stamp: stampOf(rows.length, rows.reduce((highest, row) => Math.max(highest, row.id), 0)) };
 }
+
+const stampOf = (count, highest) => `${count || 0}:${highest || 0}`;
 
 export async function checksForDecision(decisionId, limit = 50) {
   const rows = await query(`SELECT * FROM checks WHERE decision_id = ? ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`, [decisionId]);
   return rows.map(toCheck);
 }
 
+/** Every check on the given work items, newest first, with the key and status of the decision it is about. */
 export async function checksForIssues(issueIds) {
   if (!issueIds.length) return [];
-  const rows = await query(`SELECT * FROM checks WHERE issue_id IN (${placeholders(issueIds)}) ORDER BY created_at DESC, id DESC`, issueIds.map(String));
-  return rows.map(toCheck);
+  const rows = await query(
+    `SELECT c.*, d.status AS decision_status FROM checks c JOIN decisions d ON d.id = c.decision_id
+     WHERE c.issue_id IN (${placeholders(issueIds)}) ORDER BY c.created_at DESC, c.id DESC`,
+    issueIds.map(String)
+  );
+  return rows.map((row) => ({ ...toCheck(row), decision: { id: row.decision_id, key: decisionKey(row.decision_id), status: row.decision_status } }));
 }
 
-/** Changes whenever something is logged on, or cleared from, a work item. */
+/** The stamp alone, for a panel asking whether anything changed since it was drawn. */
 export async function checkStamp(issueId) {
   const [row] = await query('SELECT COUNT(*) AS n, MAX(id) AS latest FROM checks WHERE issue_id = ?', [String(issueId)]);
-  return `${row?.n || 0}:${row?.latest || 0}`;
+  return stampOf(row?.n, row?.latest);
 }
 
 /** Work items ever checked, against the given decisions or against any. */
@@ -362,14 +425,16 @@ const toCandidate = (row) => ({
 });
 
 /**
- * Returns false when this source was already captured. The unique key on the source makes the
- * database the judge, so two events about the same comment cannot both queue it.
+ * Queues suggestions, skipping every source that was captured before. Returns how many were new.
+ * The unique key on the source makes the database the judge, so two events about the same comment
+ * cannot both queue it.
  */
-export async function insertCandidate(candidate) {
+export async function insertCandidates(candidates) {
+  if (!candidates.length) return 0;
   const rows = await query(
     `INSERT IGNORE INTO candidates (source_type, source_ref, source_url, issue_id, issue_key, issue_summary, excerpt, suggested_title, author, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
-    [
+     VALUES ${candidates.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)").join(', ')}`,
+    candidates.flatMap((candidate) => [
       candidate.sourceType,
       String(candidate.sourceRef),
       candidate.sourceUrl || null,
@@ -380,10 +445,12 @@ export async function insertCandidate(candidate) {
       candidate.suggestedTitle ? String(candidate.suggestedTitle).slice(0, 255) : null,
       candidate.author || null,
       candidate.createdAt ? new Date(candidate.createdAt).toISOString() : now(),
-    ]
+    ])
   );
-  return rows.affectedRows === 1;
+  return rows.affectedRows;
 }
+
+export const insertCandidate = async (candidate) => (await insertCandidates([candidate])) === 1;
 
 export async function listCandidates(status = 'new') {
   const rows = await query('SELECT * FROM candidates WHERE status = ? ORDER BY created_at DESC, id DESC', [status]);
@@ -406,14 +473,15 @@ export async function resolveCandidate(id, status, decisionId = null) {
 
 // ---- events ----------------------------------------------------------------------------------
 
-export async function logEvent(decisionId, type, actor, detail) {
-  await query('INSERT INTO events (decision_id, type, actor, detail, created_at) VALUES (?, ?, ?, ?, ?)', [
-    decisionId,
-    type,
-    actor || null,
-    detail ? JSON.stringify(detail) : null,
-    now(),
-  ]);
+export const logEvent = (decisionId, type, actor, detail) => logEvents([{ decisionId, type, actor, detail }]);
+
+export async function logEvents(events) {
+  if (!events.length) return;
+  const timestamp = now();
+  await query(
+    `INSERT INTO events (decision_id, type, actor, detail, created_at) VALUES ${events.map(() => '(?, ?, ?, ?, ?)').join(', ')}`,
+    events.flatMap(({ decisionId, type, actor, detail }) => [decisionId, type, actor || null, detail ? JSON.stringify(detail) : null, timestamp])
+  );
 }
 
 export async function eventsForDecision(decisionId, limit = 40) {
@@ -429,18 +497,9 @@ export async function eventsForDecision(decisionId, limit = 40) {
 
 // ---- aggregates ------------------------------------------------------------------------------
 
-export async function counts() {
-  const [byStatus, candidates, checks] = await Promise.all([
-    query('SELECT status, COUNT(*) AS total FROM decisions GROUP BY status'),
-    query("SELECT COUNT(*) AS total FROM candidates WHERE status = 'new'"),
-    query('SELECT verdict, COUNT(*) AS total FROM checks GROUP BY verdict'),
-  ]);
-  const toMap = (rows, field) => Object.fromEntries(rows.map((r) => [r[field], Number(r.total)]));
-  return {
-    decisions: toMap(byStatus, 'status'),
-    inbox: Number(candidates[0]?.total || 0),
-    checks: toMap(checks, 'verdict'),
-  };
+export async function inboxCount() {
+  const [row] = await query("SELECT COUNT(*) AS total FROM candidates WHERE status = 'new'");
+  return Number(row?.total || 0);
 }
 
 export async function deleteSampleData() {
