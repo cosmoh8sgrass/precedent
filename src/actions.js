@@ -214,7 +214,7 @@ export async function checkProposal(payload, context) {
       guidance: report.likelyConflicts
         ? 'STOP before implementing. The proposal touches something a recorded decision rules on. Read each statement: if the proposal contradicts it, either change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. Do not silently work around a decision.'
         : report.decisions.length
-          ? 'No direct conflict found. Follow the related decisions listed and mention them in your summary.'
+          ? 'No watch term matched. That is not a clearance: a watch term is a word, and the proposal may contradict a decision in other words. Judge the proposal against each statement listed. If it contradicts one, STOP: change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. If it complies with all of them, follow them and mention them in your summary.'
           : 'No recorded decision covers this. Proceed, and if you make a significant choice, offer to record it with record-decision.',
     };
   });
