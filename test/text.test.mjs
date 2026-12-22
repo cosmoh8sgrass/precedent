@@ -74,3 +74,10 @@ test('a watch term also matches its plural', () => {
 test('plural matching does not turn a term into a different word', () => {
   assert.deepEqual(findWatchTerms('The analytic view uses wizardry and goes far', ['analytics', 'us', 'wizard', 'go']), []);
 });
+
+test('a phrase written in the plural is found in the singular too', () => {
+  const found = (text, term) => findTerm(text, term).map((m) => m.written);
+  assert.deepEqual(found('Move gift options to a separate tab', 'separate tabs'), ['separate tab']);
+  assert.deepEqual(found('One registration field more', 'registration fields'), ['registration field']);
+  assert.deepEqual(found('Skip the final proces', 'skip process'), []);
+});

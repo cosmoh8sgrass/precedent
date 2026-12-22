@@ -98,12 +98,14 @@ function patternFor(term, between = '') {
 }
 
 // People do not write a phrase the way it was typed into a list: "skip sign-off" becomes "skipping
-// the final sign-off". Up to two words may come in between, and the first word may be inflected.
+// the final sign-off". Up to two words may come in between, the first word may be inflected, and a
+// plural at the end is found in the singular. A lone word is left as written: "analytics" is no plural.
 const NEARBY = "(?:[\\s_-]{0,3}|(?:\\s+[\\w'’-]+){1,2}\\s+)";
 
 function patternForPhrase(term) {
   const [first, ...rest] = term.toLowerCase().split(/[\s_-]+/).filter(Boolean);
-  if (!rest.length || !/^[a-z]{4,}$/.test(first)) return patternFor(term, rest.length ? NEARBY : undefined);
+  if (rest.length && /[a-z]{2}[^\Wsu]s$/.test(rest.at(-1))) rest.push(rest.pop().slice(0, -1));
+  if (!rest.length || !/^[a-z]{4,}$/.test(first)) return patternFor([first, ...rest].join(' '), rest.length ? NEARBY : undefined);
   const base = first.replace(/e$/, '');
   return `${base}(?:e?s|e?d|e|${base.at(-1)}?(?:ed|ing))?${NEARBY}${patternFor(rest.join(' '), NEARBY)}`;
 }
