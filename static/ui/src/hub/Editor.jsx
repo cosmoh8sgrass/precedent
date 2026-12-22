@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ACTIVE_STATUSES } from '../../../../src/engine/pressure.js';
 import { relatedDecisions } from '../../../../src/engine/related.js';
 import { alsoWatched } from '../../../../src/engine/watch.js';
@@ -261,7 +261,8 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, fromInbox
   // for one work item is never recorded against everything.
   const [scopeDraft, setScopeDraft] = useState('');
 
-  useEffect(() => {
+  // Before the first paint, so text brought from elsewhere never shows as an empty form first.
+  useLayoutEffect(() => {
     let alive = true;
     async function prepare() {
       if (mode === 'edit' || mode === 'supersede') {

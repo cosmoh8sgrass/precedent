@@ -53,14 +53,16 @@ export default function Check({ hub, go, canAsk }) {
         </h3>
         <p>Describe what you are about to build or change. Precedent compares it with every current decision while you type and shows the ones it runs into.</p>
         <textarea value={plan} onChange={(event) => setPlan(event.target.value)} rows={3} placeholder="We plan to…" aria-label="The plan to check" />
-        <div className="check-examples">
-          <span className="muted">Try:</span>
-          {EXAMPLES.map((example) => (
-            <button type="button" key={example} className="text-link" onClick={() => setPlan(example)}>
-              {example}
-            </button>
-          ))}
-        </div>
+        {plan ? null : (
+          <div className="check-examples">
+            <span className="muted">Try:</span>
+            {EXAMPLES.map((example) => (
+              <button type="button" key={example} className="text-link" onClick={() => setPlan(example)}>
+                {example}
+              </button>
+            ))}
+          </div>
+        )}
         {canAsk ? (
           <div className="check-actions">
             <Button kind="primary" icon="sparkle" disabled={!results} onClick={() => askAgent(`Check this plan against our recorded decisions and tell me whether anything conflicts: ${text}`)}>
