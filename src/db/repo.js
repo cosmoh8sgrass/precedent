@@ -33,16 +33,22 @@ async function run(text, params) {
   return result.rows;
 }
 
+// Whether the database has ever answered this copy of the app.
+let answered = false;
+
 /**
  * Every query is a network round trip, so none waits for the schema check to answer first: the
  * tables are there on all but the very first request. When they are not, the query fails, the
- * migrations are applied and it is asked again.
+ * migrations are applied and it is asked again. Another copy may have applied them in between, so
+ * a copy that has had no answer yet asks again either way.
  */
 async function query(text, params = []) {
   try {
-    return await run(text, params);
+    const rows = await run(text, params);
+    answered = true;
+    return rows;
   } catch (error) {
-    if (await ensureSchema()) return run(text, params);
+    if ((await ensureSchema()) || !answered) return run(text, params);
     throw error;
   }
 }
