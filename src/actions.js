@@ -203,10 +203,16 @@ export async function proposalReport({ proposal: raw, projectKey }, site) {
     watchTermsFound: describeTerms(decision, watchTermsFound),
     relevance: watchTermsFound.length ? 'likely conflict' : 'related',
   }));
+  const listed = new Set(found.map((d) => d.key));
+  const others = decisions.filter((d) => !listed.has(d.key));
   return {
     checkedAgainst: decisions.length,
     likelyConflicts: found.filter((r) => r.relevance === 'likely conflict').length,
     decisions: found,
+    // Words decide what is listed first, never what is left out: a plan can break a decision
+    // without sharing a word with it, and only a reader notices that.
+    otherDecisions: others.slice(0, OTHERS_MAX).map((d) => ({ key: d.key, title: d.title, statement: truncate(d.statement, 300) })),
+    notListed: Math.max(0, others.length - OTHERS_MAX),
   };
 }
 
@@ -218,10 +224,10 @@ export async function checkProposal(payload, context) {
       ok: true,
       ...report,
       guidance: report.likelyConflicts
-        ? 'STOP before implementing. The proposal touches something a recorded decision rules on. Read each statement: if the proposal contradicts it, either change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. Do not silently work around a decision.'
-        : report.decisions.length
-          ? 'No watch term matched. That is not a clearance: a watch term is a word, and the proposal may contradict a decision in other words. Judge the proposal against each statement listed. If it contradicts one, STOP: change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. If it complies with all of them, follow them and mention them in your summary.'
-          : 'No recorded decision covers this. Proceed, and if you make a significant choice, offer to record it with record-decision.',
+        ? 'STOP before implementing. The proposal touches something a recorded decision rules on. Read each statement: if the proposal contradicts it, either change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. Do not silently work around a decision. Read the statements in otherDecisions too, for one it contradicts in other words.'
+        : report.checkedAgainst
+          ? `No watch term matched. That is not a clearance: a watch term is a word, and the proposal may contradict a decision in other words. Judge the proposal against every statement in decisions and in otherDecisions. If it contradicts one, STOP: change the approach to comply, or tell the user which decision blocks it and that it must be superseded by its owners first. If it contradicts none, go ahead, follow the ones that bear on it, and mention those only.${report.notListed ? ` ${report.notListed} more decisions did not fit here: use search-decisions with the topic of the proposal as well.` : ''}`
+          : 'Nothing has been recorded yet, so no decision covers this. Proceed, and if you make a significant choice, offer to record it with record-decision.',
     };
   });
 }
@@ -343,6 +349,9 @@ export async function logCheck(payload, context) {
     };
   });
 }
+
+// What a model can read next to the plan without losing sight of it.
+const OTHERS_MAX = 40;
 
 // Enough judged work to notice a word that keeps turning up in work that is fine.
 const JUDGED_MAX = 50;

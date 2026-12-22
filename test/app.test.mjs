@@ -109,6 +109,15 @@ test('an outside agent can record a decision and is stopped by it afterwards', a
   assert.deepEqual((await call('insights')).plans, { total: 2, stopped: 1 });
 });
 
+test('a plan that shares no words with the decision it breaks is never waved through', async () => {
+  const { decision } = await record({ title: 'Ward screens stay silent', statement: 'No sound is played on a ward at night.', watchTerms: ['alarm tone'] });
+  const checked = await checkProposal({ proposal: 'Ring a bell whenever somebody presses the call button', context: { cloudId: 'cloud' } }, {});
+  assert.ok(!checked.decisions.some((d) => d.key === decision.key));
+  assert.deepEqual(checked.otherDecisions.find((d) => d.key === decision.key), { key: decision.key, title: decision.title, statement: decision.statement });
+  assert.doesNotMatch(checked.guidance, /Proceed/);
+  assert.match(checked.guidance, /otherDecisions/);
+});
+
 test('a conflict that no watched word gave away teaches the decision new ones, after they are tried on real work', async () => {
   const agent = { context: { cloudId: 'cloud', agentId: 'precedent' } };
   const { decision } = await record({ title: 'Guests can always check out', statement: 'We never force a login before payment.', watchTerms: ['mandatory account'] });

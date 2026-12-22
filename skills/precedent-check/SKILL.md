@@ -11,7 +11,7 @@ Use this when someone wants to know whether a piece of work is allowed by what t
 ## Pick the right starting tool
 
 - A Jira work item exists (the user is viewing one, or names a key such as PAY-142): call `get-applicable-decisions`. Leave `issueKey` empty to use the work item the user is viewing.
-- There is only a plan in words ("I'm going to add an in-memory cache for sessions"): call `check-proposal` with the plan as `proposal`. Name the concrete technologies, vendors and regions; the tool matches on them.
+- There is only a plan in words ("I'm going to add an in-memory cache for sessions"): call `check-proposal` with the plan as `proposal`. Name the concrete technologies, vendors and regions; the tool matches on them. It also returns the decisions no word pointed to, in `otherDecisions`: read those statements too, because a plan can break a decision without sharing a word with it. Mention only the ones that matter.
 
 ## Judge each decision
 

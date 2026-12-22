@@ -36,8 +36,10 @@ design.
      `statement`. If your plan breaks the rule, tell the user which decision it breaks, quote the
      statement and its rationale, and offer the two honest ways forward: change the approach to
      comply, or ask the decision's owners to supersede it. Never work around a decision quietly.
-   - Only `related` decisions: follow them, and name them in your summary of the change.
-   - Nothing returned: nothing recorded covers this. Proceed.
+   - `likelyConflicts` is zero: no watched word matched, which is not a clearance. Read every
+     statement in `decisions` and `otherDecisions` and judge your plan by meaning. If it breaks one,
+     stop as above. If not, follow the ones that bear on it and name those in your summary.
+   - `checkedAgainst` is zero: nothing has been recorded yet. Proceed.
 3. A matched watch term is a hint, not a verdict. "Retire the last document store" mentions
    a document store and complies with a relational-only rule. Read the statement before you call a conflict.
 
