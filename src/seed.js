@@ -351,9 +351,9 @@ export async function clearSampleData() {
   return { removed: ids.length };
 }
 
-/** Lists spaces the current user can create work in, for the sample-data picker. */
+/** Spaces the current user can create work in, the most recently active first: that is the one they usually mean. */
 export async function listWritableProjects() {
-  const response = await api.asUser().requestJira(route`/rest/api/3/project/search?action=create&maxResults=50&orderBy=name`, {
+  const response = await api.asUser().requestJira(route`/rest/api/3/project/search?action=create&maxResults=50&orderBy=-lastIssueUpdatedTime`, {
     headers: { Accept: 'application/json' },
   });
   if (!response.ok) return [];

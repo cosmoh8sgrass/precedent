@@ -357,7 +357,6 @@ button {
   display: grid;
   justify-items: center;
   gap: 8px;
-  max-width: 460px;
   margin: 56px auto;
   text-align: center;
 }
@@ -377,11 +376,14 @@ button {
 }
 
 .empty p {
+  max-width: 460px;
   color: var(--pc-subtle);
 }
 
 .empty-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   margin-top: 8px;
 }

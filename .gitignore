@@ -7,3 +7,4 @@ static/ui/dist/
 submission/video/raw/
 submission/video/build/
 submission/video/*.mp4
+__pycache__/
