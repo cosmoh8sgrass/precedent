@@ -71,6 +71,10 @@ work or changes the decision. Coding agents ask the same question over MCP befor
   offers the two ways out: change the work, or supersede the decision. It can judge a batch of
   flagged items in one run. A person confirms before a verdict is logged, and a flag that turns
   out fine is cleared.
+- **A miss teaches it.** When the agent finds a conflict that no watched word gave away, it offers to
+  teach the decision the words that would have. Each one is first tried on work that exists, and
+  refused when work that follows the decision says it too, or when more than ten open work items do. The next
+  ticket like it is flagged by itself.
 - **The agent works from the workflow.** Put it on a Jira transition and it checks a card by itself
   as the card moves.
 - **Jira stops the conflict.** Our workflow rule, "No open conflict with a recorded decision",
@@ -104,14 +108,14 @@ Precedent is a Forge app with no external services.
   nobody thought to link.
 - **Teamwork Graph**: the graph API for hierarchy and links, and a `graph:connector` that ingests
   decisions as `atlassian:document` objects associated with their work items.
-- **Rovo**: one agent, three skills (check, capture, review) and nine actions. Each action returns
+- **Rovo**: one agent, three skills (check, capture, review) and ten actions. Each action returns
   compact JSON with a `guidance` line that tells the model what to do next. The agent runs in chat,
   from the work item panel and from a workflow transition.
 - **Workflow and search**: every checked work item carries its standing as a work item property.
   A `jira:entityProperty` module makes it searchable in JQL, and a `jira:workflowValidator` module
   reads the same property in a Jira expression, so Jira itself holds the line without waiting on
   our code.
-- **MCP**: a `rovo:mcp` module exposes the same nine actions as tools.
+- **MCP**: a `rovo:mcp` module exposes the same ten actions as tools.
 - **Speed**: pages draw at once from what the browser last read and then correct themselves, the
   backend reads side by side and writes in batches, and Forge Realtime tells open pages when
   something changed. Opening a decision went from 5.1 seconds to instant, coming back to the hub from
@@ -150,12 +154,12 @@ Precedent is a Forge app with no external services.
   queued five decisions nobody had recorded.
 - We measured the flag instead of guessing. On the 80 cases the rules were never tuned on, it now
   catches 58% of real conflicts (up from 33%), flags 42% of look-alikes (down from 67%) and none of
-  the unrelated work. What it misses is what the agent is for. `npm run eval` repeats the test.
+  the unrelated work. What it misses is what the agent is for, and what the agent finds teaches the flag. `npm run eval` repeats the test.
 - The first flag needs no AI and no configuration: install, load the sample scenario, open a work
   item.
 - Every decision shown on a work item says *why* it applies: "inherited from parent PAY-12",
   "inherited from blocker PAY-9", "mentions: nosql".
-- People, the Rovo agent and outside coding agents all work from the same nine tools and the same
+- People, the Rovo agent and outside coding agents all work from the same ten tools and the same
   record.
 - Rovo answers a plain question from our decisions without Precedent open, because they are in the
   graph.
@@ -183,7 +187,7 @@ so the description has to carry it._
 
 **Description:**
 
-Precedent is a decision memory for Jira. It finds the decisions your team already made, passes them to the work they govern through the Teamwork Graph, and stops work that goes against one until someone changes the work or changes the decision. A Rovo agent gives the verdict, and coding agents ask the same question over MCP before they write code.
+Precedent is a decision memory for Jira. It finds the decisions your team already made, passes them to the work they govern through the Teamwork Graph, and stops work that goes against one until someone changes the work or changes the decision. A Rovo agent gives the verdict, and when it finds a conflict no watched word gave away, the decision learns the words. Coding agents ask the same question over MCP before they write code.
 
 Install on your Jira site: https://developer.atlassian.com/console/install/da4192a5-dc2d-414c-bf1b-1081ff07d1a9?signature=AYABeHFG3OYCba549Y1ilB7Cr%2BsAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBnE6NFW3OKv%2FMjcMs9lP0EAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDOCPavY1rxt3KqbShwIBEIA7YfOFpCfr3jC3AAWsk3vcGISRJppzjFqibp4IeMiS4nNa7YECYrzTCQSFK2P0RGC%2BtpdrewCCNOEeXM4AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHLwl2ASsMgrSy%2FBGywKDxjAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMg25rwSUzSn34ZLHKAgEQgDtI%2BWdJDv5brei4ci8zApQ6ThRD0dMHsbvLsdAy1LAVjhDDCYpbWYDcVV9F5mRX5Zzhd2aLRPxTg9pRwQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAeEansp1eS%2F70EHTZyoCQjgAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAy1ab07XG4lPLEg2zUCARCAOx7bE4wpEmdMbKxLEPnSPm4emhbCz9URHFcjYgemxVSiZNbVrug%2BxAD1mZ5sAdxLTFlB42DLyePqBKEwAgAAAAAMAAAQAAAAAAAAAAAAAAAAAIQvUnxpPeo0VDgJXU3sPRD%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKQDQGITXOn%2Bp4XoKxKYqXksYdwuF3CQiPlqg5IKrdcs7RcW4%2FFhs3T1vQgkWNhOIIQ5j7Zxq35Uo3xd%2FAtNdMSiRQ%3D&product=jira
 
@@ -194,7 +198,7 @@ Built on Forge for Codegeist 2026. Everything shown is the app running in Jira; 
 ## Images
 
 _Thumbnail: `submission/cover.png`. Gallery, in this order, from `docs/screenshots/`: item-conflict, refused,
-inherited, plan-agent, notes, contradiction, coding-agent, search-overview, reach, insights._
+learns, inherited, plan-agent, notes, contradiction, coding-agent, search-overview, reach, insights._
 
 ## Built with
 
@@ -209,7 +213,7 @@ Precedent is built entirely on Forge and integrates with Jira, Rovo and the Team
 - Jira: `jira:globalPage` and `jira:issueContext` modules (Custom UI), a `jira:workflowValidator`,
   a `jira:entityProperty` for JQL, product event triggers for work item and comment events, a
   scheduled trigger, the Jira REST API.
-- Rovo: `rovo:agent`, three `rovo:skill` modules, nine `action` modules, and a `rovo:mcp` module.
+- Rovo: `rovo:agent`, three `rovo:skill` modules, ten `action` modules, and a `rovo:mcp` module.
 - Teamwork Graph: the Teamwork Graph API for relationships, and a `graph:connector` module that
   writes decisions into the graph.
 - Storage and compute: Forge SQL, Forge KVS, Forge Realtime, Forge functions (Node.js 24).
@@ -230,6 +234,10 @@ The Precedent agent is the reviewer every team wishes had perfect memory. It has
 - **Decision review**: list the decisions that are overdue, still only proposed, or colliding with
   new work, and recommend which to re-confirm and which to supersede.
 
+It also makes the cheap part smarter. A conflict it finds by meaning, which the watch terms missed,
+becomes new watch terms once a person agrees, and every new term is tried on real work first so that
+it does not raise false alarms. The model is needed once; after that the words do it, on every ticket that uses them.
+
 It meets people in three places. From the work item panel and the plan check it opens with the
 context already filled in. From a decision it judges a batch of flagged work items in one run. And
 from the Jira workflow it starts by itself when a card moves, and its verdict decides whether the
@@ -239,13 +247,13 @@ In the demo it judges three work items that all mention a watched word: two conf
 complies because it only uses the store as a cache. Later it finds a conflict by itself as a card
 moves, and answers "complies" once the work is changed. It cites decisions by key from what
 its actions return, and its first instruction is never to invent one: when nothing has been
-recorded, it says so. Everything it writes waits for a person to confirm. The three skills and nine
+recorded, it says so. Everything it writes waits for a person to confirm. The three skills and ten
 actions are separate modules, so the same tools serve the agent, the MCP server and anything else
 that can call a Forge action.
 
 ### Best app with Atlassian MCP
 
-The nine actions are exposed as MCP tools through `rovo:mcp`. We connected a coding agent to
+The ten actions are exposed as MCP tools through `rovo:mcp`. We connected a coding agent to
 `https://mcp.atlassian.com/forge/<app-id>` and asked it to move shopping carts into a document
 database. It called `check-proposal` first. The decision in its way watches for "nosql" and
 "document store", so not one watched word matched, and the tool said so: no match is not a

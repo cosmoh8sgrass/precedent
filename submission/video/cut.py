@@ -54,6 +54,21 @@ SCENES = [
      'captions': [(0, 'A new story. Nobody listed these words.'), ('reason+.3', 'A document database is a document store, so it is flagged.')],
      'say': "It also knows what things are. Nobody listed 'document database'. This new story was flagged anyway, seconds after it was written."},
 
+    {'clip': 'teach', 'cut': [(23.8, 27.4, 1.2), (27.4, 43.5, 12), (43.5, 45.6, 1.2), (59.9, 61.2, 1.2), (61.2, 97.9, 24), (97.9, 101.5, 1.3), (101.5, 105.9, 1.5)],
+     'views': [(0, .5, .5, 1.03), ('asked2', .97, .46, 1.7), ('yes-.6', .97, .68, 1.6)],
+     'captions': [(0, 'No listed word gives this story away.'), (43.5, 'The agent sees the conflict anyway...'), ('offer-.6', '...and offers to learn the words it was missing.')],
+     'lead': 1.4, 'say': 'And when no word gives it away, the agent still sees the conflict. Then it asks: should I learn these words, so the next one is caught?'},
+
+    {'clip': 'taught', 'cut': [(58.7, 61.6, 1.1), (61.6, 67.8, 5), (67.8, 72.5, 1.1)],
+     'views': [(0, .97, .46, 1.7)],
+     'captions': [(0, 'Each phrase is tried on your real work first.'), (68.4, 'Learned.')],
+     'say': 'Say yes, and each phrase is tried on your real work before it is added.'},
+
+    {'clip': 'next', 'cut': [('title-.3', 'opened', 1), ('opened', 'reason-.2', 4), ('reason-.2', 'end-1', 1.25)],
+     'views': [(0, .3, .22, 1.35), ('open-.4', .82, .74, 1.6)],
+     'captions': [(0, 'The next story like it...'), ('reason', '...is flagged on its own.')],
+     'lead': 1.2, 'say': 'The next story like it is flagged on its own.'},
+
     {'clip': 'after', 'cut': [(3.2, 12.8, 1.5)],
      'views': [(0, .5, .5, 1.05), ('scroll+.4', .37, .58, 1.7)],
      'captions': [(0, 'Each decision has a page...'), ('scroll+.6', '...that draws the work it governs.')],

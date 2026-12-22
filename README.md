@@ -36,6 +36,7 @@ before".
 | **It knows other names for the same thing** | A decision that watches for "document store" also flags work that says MongoDB or DynamoDB, and an option you rejected is watched without being asked. "Move off MongoDB" is not flagged: it does what the decision wants. The panel says which word raised the flag and why. |
 | **Two decisions never quietly disagree** | While you write a decision, Precedent says which recorded one it contradicts or repeats, and offers to replace that one with what you typed. |
 | **A Rovo agent gives the verdict** | A watch term is a hint, not proof. The agent reads the work item and the decision, says whether they really conflict, and offers the two ways out: change the work, or supersede the decision. It judges up to five items in one go, and a person confirms before a verdict is logged. |
+| **A miss teaches it** | When the agent finds a conflict that no watched word gave away, it offers to teach the decision the words that would have. Each one is first tried on work that exists: it is refused when work that follows the decision says it too, or when more than ten open work items do. The next ticket like it is flagged by itself. |
 | **The agent works from the workflow** | Put the Precedent agent on a Jira transition and it checks a card by itself as the card moves. |
 | **Jira stops the conflict** | A workflow rule, "No open conflict with a recorded decision", refuses the transition while a confirmed conflict is open. A flag nobody has judged yet never blocks anyone. |
 | **Check a plan before you start** | Describe a change in a sentence. The decisions it runs into appear while you type, and the agent will judge it. |
@@ -51,6 +52,10 @@ before".
 | Jira refuses to start work with a confirmed conflict | A coding agent that asked first, over MCP |
 |---|---|
 | ![Jira's message: this work conflicts with a recorded decision](docs/screenshots/refused.jpg) | ![A coding agent finds the conflict and writes no code](docs/screenshots/coding-agent.jpg) |
+
+| No watched word gave this one away, so the agent offers to learn some | The next story like it is flagged by itself |
+|---|---|
+| ![The agent finds a conflict and offers two phrases as new watch terms](docs/screenshots/learns.jpg) | ![A new story flagged by a phrase the decision has just learned](docs/screenshots/learned.jpg) |
 
 | Decisions picked out of meeting notes | The new one contradicts an old one |
 |---|---|
@@ -114,6 +119,7 @@ Everything in this table was run on a real Jira site, not only in tests.
 | Flagging open work when a decision is recorded | The form said 12 open items already mentioned the terms; saving flagged all 12 without commenting on them. Removing a term cleared the flags that depended on it |
 | Inheritance from a parent epic and from a blocker | Panel on the sample work items, relationships read from the Teamwork Graph and Jira links |
 | Agent verdicts, both ways | "Conflicts" on the document store item, "complies" on the cache item; panel updated after each |
+| Teaching a decision | "Show delivery and payment on separate tabs" was not flagged. The agent judged it a conflict with "a single page for checkout", offered "separate tabs" and "one tab at a time", and added them after a person confirmed. A new story, "Move gift options to a separate tab", was flagged about three seconds after it was created. On another decision it refused "guests", because the decision itself is about guests |
 | Agent on a batch | Five items judged in one run and confirmed together |
 | Agent and rule in a workflow | Moving a card to *Selected for Development* started the agent by itself. After the conflict was confirmed, Jira refused *In Progress* with our message. With the work changed and re-checked, the same move went through. An item nobody had judged was not stopped |
 | JQL | `precedentStatus` and `precedentDecision` return the right items |
@@ -164,10 +170,10 @@ flowchart LR
 | Forge capability | Used for |
 |---|---|
 | `jira:globalPage`, `jira:issueContext` (Custom UI, Preact) | Decision hub and work item panel, with a status lozenge on the collapsed panel |
-| `rovo:agent`, `rovo:skill` × 3, `action` × 9 | The Precedent agent: check, capture and review. Runs in chat, from the panel and from a workflow transition |
+| `rovo:agent`, `rovo:skill` × 3, `action` × 10 | The Precedent agent: check, capture and review. Runs in chat, from the panel and from a workflow transition |
 | `jira:workflowValidator` | "No open conflict with a recorded decision", evaluated by Jira itself from a Jira expression |
 | `jira:entityProperty` | Publishes each work item's standing so JQL and the workflow rule can read it |
-| `rovo:mcp` | The same nine actions as tools for outside AI clients |
+| `rovo:mcp` | The same ten actions as tools for outside AI clients |
 | Forge Realtime | A verdict given in one place appears in every open panel and hub, without polling |
 | Teamwork Graph API | Work item hierarchy and links, to work out what a work item inherits and what a decision reaches |
 | `graph:connector` | Ingests decisions as `atlassian:document` objects associated with their work items |
@@ -217,7 +223,10 @@ tuned on one half. The other half was held back, and it is the honest number.
 | Unrelated work flagged | 0% | 0% | **0%** |
 
 What the flag misses is what the agent is for: when no word matches, `check-proposal` hands over
-every decision in force and tells the agent to judge the meaning.
+every decision in force and tells the agent to judge the meaning. And a conflict the agent finds
+that way can teach the flag (`add-watch-terms`), so the number is a starting point for a team and not a ceiling.
+We also asked the agent for watch terms from the decision alone, without a missed work item to
+learn from. It offered "money" and "database". That is why every new term is tried on real work first.
 
 ### How fast it is
 
