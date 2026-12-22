@@ -1,5 +1,5 @@
 import * as repo from './db/repo.js';
-import { clearFinishedWork } from './backlog.js';
+import { tidyFlaggedWork } from './backlog.js';
 import { ensureSchema } from './db/schema.js';
 import { clearStaleFlags, evaluateIssue, persistFlags } from './engine/applicability.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
@@ -155,9 +155,9 @@ export async function onLifecycle(event, context) {
  */
 export async function dailySweep() {
   await ensureSchema();
-  const finished = await clearFinishedWork();
+  const tidied = await tidyFlaggedWork();
   const [graph, statuses] = await Promise.all([syncAll(), publishAllStatuses()]);
-  report('daily-sweep', { ...graph, statuses, finished });
+  report('daily-sweep', { ...graph, statuses, tidied });
 }
 
 /** Badge on the collapsed work item panel, so a conflict is visible without opening anything. */

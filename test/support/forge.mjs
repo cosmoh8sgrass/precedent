@@ -86,7 +86,11 @@ globalThis.fakeForge = {
     if (path.startsWith('/rest/api/3/issue/bulkfetch')) return { issues: body.issueIdsOrKeys.map((wanted) => fakeForge.issues.get(String(wanted))).filter(Boolean) };
     if (id) return [...fakeForge.issues.values()].find((issue) => issue.id === id || issue.key === id);
     if (path.startsWith('/rest/api/3/myself')) return { accountId: 'me', displayName: 'Cosmo' };
-    if (path.startsWith('/rest/api/3/search/jql')) return { issues: [...fakeForge.issues.values()].filter((issue) => (issue.fields.status?.statusCategory?.key === 'done') === decodeURIComponent(`${path} ${JSON.stringify(body || '')}`).includes('statusCategory = Done')), isLast: true };
+    if (path.startsWith('/rest/api/3/search/jql')) {
+      const byStatus = body.jql.startsWith('precedentStatus in (review, conflict)');
+      const found = [...fakeForge.issues.values()].filter((issue) => (byStatus ? ['review', 'conflict'].includes(fakeForge.properties.get(issue.id)?.status) : issue.fields.status.statusCategory.key !== 'done'));
+      return { issues: found, isLast: true };
+    }
     if (path.startsWith('/rest/api/3/serverInfo')) return { baseUrl: 'https://team.example' };
     return undefined;
   },

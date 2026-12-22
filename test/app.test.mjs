@@ -60,13 +60,16 @@ test('finishing the work takes the flag away, and reopening it brings the flag b
   assert.equal(await move('new'), 1);
 });
 
-test('the daily run clears flags on finished work that no event was seen for', async () => {
+test('the daily run clears flags on finished work, and statuses left over from an earlier install', async () => {
   addIssue({ id: 111, key: 'PAY-11', summary: 'Keep reviews in a document store' });
   await onIssueEvent({ eventType: 'avi:jira:created:issue', issue: { id: '111', key: 'PAY-11' } }, {});
   addIssue({ id: 111, key: 'PAY-11', summary: 'Keep reviews in a document store', status: 'done' });
   assert.equal(fakeForge.properties.get('111').status, 'review');
+  addIssue({ id: 112, key: 'PAY-12', summary: 'Flagged before the app was reinstalled' });
+  fakeForge.properties.set('112', { status: 'conflict', decisions: ['PRC-1'] });
   await dailySweep();
   assert.equal(fakeForge.properties.get('111').status, 'none');
+  assert.equal(fakeForge.properties.get('112').status, 'none');
 });
 
 test('a verdict replaces the flag, and an open panel is told', async () => {
