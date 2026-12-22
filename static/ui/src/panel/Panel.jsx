@@ -71,38 +71,41 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
             </p>
           ) : null}
 
-          <div className="p-actions">
+          {canAsk && state === 'flagged' ? (
+            <div className="p-actions">
+              <Button kind="primary" icon="sparkle" onClick={() => onAsk(`Check ${issue.key} against decision ${decision.key}. Tell me whether it conflicts, and what the ways forward are.`)}>
+                Check with Precedent
+              </Button>
+            </div>
+          ) : null}
+          {state === 'conflict' ? (
+            <div className="p-actions">
+              {/* The two honest ways out: change the work and have it judged again, or change the decision. */}
+              {canAsk ? (
+                <Button kind="primary" icon="sparkle" onClick={() => onAsk(`${issue.key} was changed. Check it against decision ${decision.key} again, as it is written now, and log your verdict.`)}>
+                  Check again
+                </Button>
+              ) : null}
+              <Button onClick={() => openInNewTab(hubUrl(`/decision/${decision.id}/supersede`))}>Change the decision</Button>
+            </div>
+          ) : null}
+          {/* The agent's button is the prominent choice; a person's own verdict is a quiet row under it. */}
+          <div className="p-own">
+            {canAsk && (state === 'flagged' || state === 'conflict') ? <span>Or decide:</span> : null}
             {state === 'flagged' ? (
               <>
-                {canAsk ? (
-                  <Button kind="primary" icon="sparkle" onClick={() => onAsk(`Check ${issue.key} against decision ${decision.key}. Tell me whether it conflicts, and what the ways forward are.`)}>
-                    Check with Precedent
-                  </Button>
-                ) : null}
-                {/* With the agent on offer it is the one prominent choice; a person's own verdict stays a quiet link. */}
-                <Button kind={canAsk ? 'subtle' : 'default'} busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'Reviewed by a person: this work follows the decision.')}>
+                <Button kind="subtle" busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'Reviewed by a person: this work follows the decision.')}>
                   It complies
                 </Button>
-                <Button kind={canAsk ? 'subtle' : 'default'} busy={busy === `${decision.id}:conflicts`} onClick={() => act('conflicts', 'Reviewed by a person: this work goes against the decision.')}>
+                <Button kind="subtle" busy={busy === `${decision.id}:conflicts`} onClick={() => act('conflicts', 'Reviewed by a person: this work goes against the decision.')}>
                   It conflicts
                 </Button>
               </>
             ) : null}
             {state === 'conflict' ? (
-              <>
-                {/* The two honest ways out: change the work and have it judged again, or change the decision. */}
-                {canAsk ? (
-                  <Button kind="primary" icon="sparkle" onClick={() => onAsk(`${issue.key} was changed. Check it against decision ${decision.key} again, as it is written now, and log your verdict.`)}>
-                    Check again
-                  </Button>
-                ) : null}
-                <Button icon="swap" onClick={() => openInNewTab(hubUrl(`/decision/${decision.id}/supersede`))}>
-                  Change the decision
-                </Button>
-                <Button kind={canAsk ? 'subtle' : 'primary'} busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'The work was changed to follow the decision.')}>
-                  Work now complies
-                </Button>
-              </>
+              <Button kind="subtle" busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'The work was changed to follow the decision.')}>
+                Work now complies
+              </Button>
             ) : null}
             {state === 'applies' ? (
               <Button icon="check" busy={busy === `${decision.id}:acknowledged`} onClick={() => act('acknowledged', '')}>
@@ -119,9 +122,9 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
                 Not relevant
               </Button>
             ) : null}
-            {/* Flagged items already fill the row; the word would wrap onto a line of its own. */}
+            {/* Beside three verdicts the word would wrap onto a line of its own. */}
             <Button kind="subtle" icon="external" aria-label={`Open ${decision.key}`} title={`Open ${decision.key}`} onClick={() => openInNewTab(hubUrl(`/decision/${decision.id}`))}>
-              {state === 'flagged' || state === 'conflict' ? null : 'Open'}
+              {state === 'flagged' ? null : 'Open'}
             </Button>
           </div>
         </div>
