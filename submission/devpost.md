@@ -224,12 +224,13 @@ The decision record is not a silo next to the graph. It is in it.
 
 ## Installation and testing instructions
 
-_Field: "Testing instructions". Replace the link when the production build is shared._
+_Field: "Testing instructions"._
 
 Rovo must be enabled on the site for the agent. Everything else works without it.
 
-1. Install: _installation link_
-2. In Jira open **Apps → Precedent**. Choose **Allow access** when asked.
+1. Install, as an admin of the Jira site (about a minute): [installation link](https://developer.atlassian.com/console/install/da4192a5-dc2d-414c-bf1b-1081ff07d1a9?signature=AYABeHFG3OYCba549Y1ilB7Cr%2BsAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBnE6NFW3OKv%2FMjcMs9lP0EAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDOCPavY1rxt3KqbShwIBEIA7YfOFpCfr3jC3AAWsk3vcGISRJppzjFqibp4IeMiS4nNa7YECYrzTCQSFK2P0RGC%2BtpdrewCCNOEeXM4AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHLwl2ASsMgrSy%2FBGywKDxjAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMg25rwSUzSn34ZLHKAgEQgDtI%2BWdJDv5brei4ci8zApQ6ThRD0dMHsbvLsdAy1LAVjhDDCYpbWYDcVV9F5mRX5Zzhd2aLRPxTg9pRwQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAeEansp1eS%2F70EHTZyoCQjgAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAy1ab07XG4lPLEg2zUCARCAOx7bE4wpEmdMbKxLEPnSPm4emhbCz9URHFcjYgemxVSiZNbVrug%2BxAD1mZ5sAdxLTFlB42DLyePqBKEwAgAAAAAMAAAQAAAAAAAAAAAAAAAAAIQvUnxpPeo0VDgJXU3sPRD%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKQDQGITXOn%2Bp4XoKxKYqXksYdwuF3CQiPlqg5IKrdcs7RcW4%2FFhs3T1vQgkWNhOIIQ5j7Zxq35Uo3xd%2FAtNdMSiRQ%3D&product=jira)
+2. In Jira open **Apps → Precedent**. Choose **Allow access** when asked. The first open takes a
+   little longer, while the app sets up its tables.
 3. On the **Setup** tab pick any space and choose **Create sample scenario**. It takes about ten
    seconds and creates eight decisions, one epic and six work items.
 4. Setup then shows four links. Follow them in order:
