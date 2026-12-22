@@ -168,7 +168,7 @@ Install on your Jira site: https://developer.atlassian.com/console/install/da419
 
 Source and setup guide: https://github.com/cosmoh8sgrass/precedent
 
-Built on Forge for Codegeist 2026. Everything shown is the app running in Jira; waiting time is shortened.
+Built on Forge for Codegeist 2026. Everything shown is the app running in Jira; waiting time is shortened. Voice made with ElevenLabs.
 
 ## Images
 

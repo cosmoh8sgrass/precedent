@@ -20,7 +20,7 @@ FPS, W, H = 30, 1920, 1080
 WX, WY, WW, WH = 128, 30, 1664, 936          # where the recording sits on the canvas
 FONT = 'C:/Windows/Fonts/seguisb.ttf'
 FADE = 0.3
-LEAD, TAIL = 0.45, 0.6                       # silence before and after a spoken line
+LEAD, TAIL = 0.45, 0.6                       # silence before and after a spoken line; a scene can set its own 'lead'
 
 
 def ease(k):
@@ -165,7 +165,7 @@ def seconds(path):
 
 def spoken(scene):
     line = VOICE / f'{name(scene)}.mp3'
-    return LEAD + seconds(line) + TAIL if line.exists() else 0
+    return scene.get('lead', LEAD) + seconds(line) + TAIL if line.exists() else 0
 
 
 def with_caption(im, caps, t, speed):
@@ -243,13 +243,13 @@ def join(scenes):
     args = [a for p in parts + [f for _, f in lines] for a in ('-i', str(p))]
     if lines:
         for k, (i, _) in enumerate(lines):
-            chain.append(f'[{len(parts) + k}:a]aresample=48000,adelay={round((starts[i] + LEAD) * 1000)}:all=1[a{k}]')
+            chain.append(f'[{len(parts) + k}:a]aresample=48000,adelay={round((starts[i] + scenes[i].get('lead', LEAD)) * 1000)}:all=1[a{k}]')
         chain.append(''.join(f'[a{k}]' for k in range(len(lines))) + f'amix=inputs={len(lines)}:normalize=0,loudnorm=I=-15:TP=-1.5,apad=whole_dur={total:.3f}[audio]')
     else:
         chain.append(f'anullsrc=r=48000:cl=stereo,atrim=duration={total:.3f}[audio]')
     subprocess.run(['ffmpeg', '-y', '-v', 'error', *args, '-filter_complex', ';'.join(chain), '-map', '[video]', '-map', '[audio]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18',
                     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', f'{total:.3f}', '-movflags', '+faststart', str(FILM)], check=True)
-    said = [(starts[i] + LEAD, starts[i] + lengths[i] - FADE, s['say']) for i, s in enumerate(scenes) if s.get('say')]
+    said = [(starts[i] + s.get('lead', LEAD), starts[i] + lengths[i] - FADE, s['say']) for i, s in enumerate(scenes) if s.get('say')]
     FILM.with_suffix('.srt').write_text('\n'.join(f'{n}\n{stamp(a)} --> {stamp(b)}\n{text}\n' for n, (a, b, text) in enumerate(said, 1)), encoding='utf-8')
     print(f'{FILM.name}: {int(total // 60)}:{total % 60:04.1f}' + ('' if lines else ', no narration yet'))
 
