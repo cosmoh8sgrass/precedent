@@ -50,3 +50,12 @@ test('an anchored decision applies, and a watch term on it raises a flag', () =>
   assert.equal(loud.items[0].state, 'flagged');
   assert.deepEqual(loud.items[0].signal, ['document store']);
 });
+
+test('the work item a decision was made on is not flagged by that decision', () => {
+  const thread = { key: 'PAY-400', summary: 'Where do sessions live?', description: 'Options: a document store or our database.' };
+  const made = decision(1, ['document store'], { sourceRef: 'PAY-400' });
+  const [item] = assess({ issue: thread, active: [made], viaByDecision: new Map([[1, [{ kind: 'direct', label: 'PAY-400' }]]]), checks: {} }).items;
+  assert.equal(item.state, 'applies');
+  const other = assess({ issue: { ...thread, key: 'PAY-401' }, active: [made], viaByDecision: new Map(), checks: {} });
+  assert.equal(other.items[0].state, 'flagged');
+});

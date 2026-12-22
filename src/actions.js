@@ -8,7 +8,7 @@ import { relatedDecisions } from './engine/related.js';
 import { findDecisions } from './engine/search.js';
 import { tryTerms } from './engine/terms.js';
 import { describeTerms, readText, signalOf } from './engine/watch.js';
-import { canBrowse, getComments, getIssue, getIssues, whoAmI } from './jira.js';
+import { canBrowse, getComments, getIssue, getIssues, visibleIssueIds, whoAmI } from './jira.js';
 import { HUB_CHANNEL, announce, issueChannel } from './live.js';
 import { InputError, createDecision, decisionDetail, normalizeDecision, recordCheck, resolveScope, supersedeDecision, teachDecision } from './decisions.js';
 import { truncate } from './util/text.js';
@@ -30,7 +30,9 @@ function actorOf(payload, context) {
 
 function issueFrom(payload) {
   const fromInput = String(payload?.issueKey || payload?.workItemKey || '').trim();
-  if (ISSUE_KEY.test(fromInput)) return fromInput.toUpperCase();
+  // A key that was given but cannot be read must not fall back to whatever is on the screen: the
+  // verdict would land on the wrong work item.
+  if (fromInput) return fromInput.match(/(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_]*-\d+)\b/i)?.[1].toUpperCase() || null;
   const fromContext = payload?.context?.jira?.issueKey;
   if (typeof fromContext === 'string' && ISSUE_KEY.test(fromContext)) return fromContext.toUpperCase();
   return null;
@@ -97,6 +99,15 @@ async function accessFor(actor) {
   };
 }
 
+/**
+ * A test for "may the person asking see this work item". Checks quote the work they were made on.
+ * Without a user token nobody can be asked, so nothing is shown.
+ */
+async function canSee(access, issueIds) {
+  const visible = access.asUser && issueIds.length ? await visibleIssueIds([...new Set(issueIds.map(String))]) : new Set();
+  return (check) => visible.has(String(check.issueId));
+}
+
 export async function searchDecisions(payload, context) {
   return guarded('search decisions', payload, context, async ({ site }) => {
     const text = String(payload.query || '').trim();
@@ -116,12 +127,13 @@ export async function searchDecisions(payload, context) {
 }
 
 export async function getDecision(payload, context) {
-  return guarded('get decision', payload, context, async ({ site }) => {
+  return guarded('get decision', payload, context, async ({ actor, site }) => {
     const id = repo.parseDecisionId(payload.decisionKey);
     if (!id) throw new InputError('Give a decision key such as PRC-12.');
-    const detail = await decisionDetail(id);
+    const [detail, access] = await Promise.all([decisionDetail(id), accessFor(actor)]);
     if (!detail) throw new InputError(`No decision ${repo.decisionKey(id)} exists.`);
-    const { decision, lineage, checks } = detail;
+    const { decision, lineage } = detail;
+    const checks = detail.checks.filter(await canSee(access, detail.checks.map((c) => c.issueId)));
     return {
       ok: true,
       decision: {
@@ -150,7 +162,7 @@ export async function getApplicableDecisions(payload, context) {
       workItem: {
         key: evaluation.issue.key,
         summary: evaluation.issue.summary,
-        description: truncate(evaluation.issue.description, 2500),
+        description: truncate(evaluation.issue.description, 12000),
         type: evaluation.issue.type,
         status: evaluation.issue.status,
         url: issueUrl(site, evaluation.issue.key),
@@ -266,6 +278,11 @@ export async function recordDecision(payload, context) {
       resolveScope(payload.appliesTo, { asUser: access.asUser, viewer: access.viewer, fallbackIssue: sourceIssue }),
       repo.listDecisions({ statuses: ACTIVE_STATUSES }),
     ]);
+    // Without this the decision would apply to everyone, which is the opposite of a narrow scope
+    // that could not be read.
+    if (!anchors.length && (unresolved.length || payload.sourceWorkItemKey)) {
+      throw new InputError(`Nothing was recorded, because ${unresolved.join(', ') || payload.sourceWorkItemKey} could not be found. Give a work item key (PAY-100), a space key (PAY), "label:x", "component:x" or "everyone" in appliesTo.`);
+    }
     const decision = await createDecision(
       {
         title: payload.title,
@@ -292,7 +309,7 @@ export async function recordDecision(payload, context) {
       scopeNotUnderstood: unresolved,
       openWorkToCheck: openWork,
       relatedDecisions: related,
-      guidance: `Tell the user the decision was recorded as ${decision.key} and give the link.${unresolved.length ? ' Mention the scope entries that could not be matched.' : ''}${related.length ? ' Compare it with relatedDecisions: when one says the opposite or the same, name it, and offer to replace the older one so that only one of them holds.' : ''}${openWorkGuidance(openWork, decision.key)}`,
+      guidance: `Tell the user the decision was recorded as ${decision.key} and give the link.${unresolved.length ? ' Mention the scope entries that could not be matched.' : ''}${related.length ? ' Compare it with relatedDecisions: when one says the opposite or the same, name it, say that both are now in force, and ask the user to retire one of them on its page in Precedent.' : ''}${openWorkGuidance(openWork, decision.key)}`,
     };
   });
 }
@@ -308,7 +325,7 @@ export async function supersede(payload, context) {
         statement: payload.statement,
         rationale: payload.rationale,
         alternatives: payload.alternativesConsidered,
-        watchTerms: payload.watchTerms,
+        watchTerms: payload.watchTerms || undefined,
         sourceType: callerOf(payload),
       },
       actor
@@ -319,7 +336,7 @@ export async function supersede(payload, context) {
       replaced: repo.decisionKey(id),
       recorded: brief(successor, site),
       openWorkToCheck: openWork,
-      guidance: `Confirm that ${repo.decisionKey(id)} is now history and ${successor.key} is in force.${openWorkGuidance(openWork, successor.key)}`,
+      guidance: `Confirm that ${repo.decisionKey(id)} is now history and ${successor.key} is in force.${payload.watchTerms || !successor.watchTerms.length ? '' : ` It kept the old watch terms: ${successor.watchTerms.join(', ')}. If the new decision allows any of them, say that work using them will still be flagged until they are removed on its page.`}${openWorkGuidance(openWork, successor.key)}`,
     };
   });
 }
@@ -393,24 +410,24 @@ export async function addWatchTerms(payload, context) {
       refused,
       url: decisionUrl(site, id),
       openWorkToCheck: openWork,
-      guidance: `Confirm that ${decision.key} now also watches for the added words, and that new work using them will be flagged.${why}${openWorkGuidance(openWork, decision.key)}`,
+      guidance: `Confirm that ${decision.key} now also watches for the added words, and that new work using them will be flagged.${access.asUser ? '' : ' These words could not be tried on existing work, because there is no permission to read it here; say so.'}${why}${openWorkGuidance(openWork, decision.key)}`,
     };
   });
 }
 
 export async function listForReview(payload, context) {
-  return guarded('list decisions for review', payload, context, async ({ site }) => {
-    const [decisions, checks] = await Promise.all([repo.listDecisions({ statuses: ACTIVE_STATUSES }), repo.recentChecks(400)]);
+  return guarded('list decisions for review', payload, context, async ({ actor, site }) => {
+    const [decisions, checks, access] = await Promise.all([repo.listDecisions({ statuses: ACTIVE_STATUSES }), repo.recentChecks(400), accessFor(actor)]);
     const hits = new Map();
     const latest = new Map();
     for (const check of [...checks].reverse()) latest.set(`${check.decisionId}:${check.issueId}`, check);
-    for (const check of latest.values()) {
-      if (['flagged', 'conflicts'].includes(check.verdict)) hits.set(check.decisionId, [...(hits.get(check.decisionId) || []), check.issueKey]);
-    }
+    const colliding = [...latest.values()].filter((check) => ['flagged', 'conflicts'].includes(check.verdict));
+    for (const check of colliding) hits.set(check.decisionId, [...(hits.get(check.decisionId) || []), check]);
+    const seen = await canSee(access, colliding.map((check) => check.issueId));
     return {
       ok: true,
       reviewDatePassed: decisions.filter((d) => d.reviewDue).map((d) => ({ ...brief(d, site), reviewBy: d.reviewBy?.slice(0, 10) })),
-      underPressure: decisions.filter((d) => hits.has(d.id)).map((d) => ({ ...brief(d, site), collidingWorkItems: hits.get(d.id) })),
+      underPressure: decisions.filter((d) => hits.has(d.id)).map((d) => ({ ...brief(d, site), collisions: hits.get(d.id).length, collidingWorkItems: hits.get(d.id).filter(seen).map((check) => check.issueKey) })),
       stillProposed: decisions.filter((d) => d.status === 'proposed').map((d) => brief(d, site)),
       guidance: 'A decision that keeps colliding with new work is either unknown to the team or no longer right. Suggest which to re-confirm and which to supersede.',
     };

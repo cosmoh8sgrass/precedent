@@ -56,7 +56,7 @@ export function decisionTalkJql(projectId) {
 export function openWorkHits(issues, decision) {
   const madeOn = new Set((decision.anchors || []).filter((a) => a.kind === 'issue').map((a) => String(a.ref)));
   return issues
-    .filter((issue) => !madeOn.has(String(issue.id)))
+    .filter((issue) => !madeOn.has(String(issue.id)) && issue.key !== decision.sourceRef)
     .map((issue) => ({ ...issue, terms: signalOf(decision, readText(issue.summary, issue.description)).terms }))
     .filter((issue) => issue.terms.length);
 }
@@ -71,8 +71,9 @@ export function pastDecisions(issue) {
   return [
     entry(issue.description, { sourceType: 'jira_issue', sourceRef: `issue:${issue.id}`, author: issue.reporter, createdAt: issue.created }),
     ...issue.comments
-      // Precedent's own notes, and other apps', talk about decisions without making any.
-      .filter((comment) => !comment.byApp && !/^Precedent:/i.test(comment.text))
+      // Precedent's own notes, and other apps', talk about decisions without making any. A comment
+      // kept to one role stays there: the inbox is open to everyone who can see the work item.
+      .filter((comment) => !comment.byApp && !comment.restricted && !/^Precedent:/i.test(comment.text))
       .map((comment) => entry(comment.text, { sourceType: 'jira_comment', sourceRef: `comment:${comment.id}`, author: comment.author, createdAt: comment.created })),
   ].filter(Boolean);
 }

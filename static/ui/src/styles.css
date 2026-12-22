@@ -2344,3 +2344,9 @@ button {
 .scope-add > * {
   min-width: 0;
 }
+
+.p-signal .term { display: inline; white-space: nowrap; }
+.row:focus-visible { outline-offset: -2px; }
+.field > label, .scope { grid-template-columns: minmax(0, 1fr); }
+.banner-success { background: var(--pc-success-bg); }
+.banner-success > .icon { color: var(--pc-success); }

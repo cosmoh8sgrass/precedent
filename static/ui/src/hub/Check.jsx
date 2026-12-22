@@ -3,7 +3,7 @@ import { ACTIVE_STATUSES } from '../../../../src/engine/pressure.js';
 import { assessProposal } from '../../../../src/engine/proposal.js';
 import { reasonFor } from '../../../../src/engine/watch.js';
 import { askAgent } from '../api.js';
-import { Banner, Button, Icon, Lozenge, StatusLozenge, Term } from '../ui.jsx';
+import { Banner, Button, Empty, Icon, Lozenge, StatusLozenge, Term } from '../ui.jsx';
 
 const EXAMPLES = [
   'Store uploaded invoices in a new document database so finance can search them.',
@@ -18,7 +18,7 @@ function Verdict({ likely, found, canAsk }) {
   if (likely) {
     return (
       <Banner tone="warning" icon="warning" title={`${likely} recorded decision${likely > 1 ? 's' : ''} may stand in the way`}>
-        Read each one before you start. Either the plan changes, or the decision is replaced by the people who own it.
+        Read {likely > 1 ? 'each one' : 'it'} before you start. Either the plan changes, or the decision is replaced by the people who own it.
       </Banner>
     );
   }
@@ -36,13 +36,28 @@ function Verdict({ likely, found, canAsk }) {
   );
 }
 
+// Kept while the app is open, so that opening a decision and coming back does not lose the plan.
+let typed = '';
+
 /** Runs the same check the agents use, in the page itself, so the answer is there while you type. */
 export default function Check({ hub, go, canAsk }) {
-  const [plan, setPlan] = useState('');
+  const [plan, setText] = useState(typed);
+  const setPlan = (value) => {
+    typed = value;
+    setText(value);
+  };
   const inForce = useMemo(() => hub.list.decisions.filter((d) => ACTIVE_STATUSES.includes(d.status)), [hub.list]);
   const text = plan.trim();
   const results = useMemo(() => (text.length < ENOUGH ? null : assessProposal(text, inForce)), [text, inForce]);
   const likely = results?.filter((r) => r.watchTermsFound.length).length;
+
+  if (!inForce.length) {
+    return (
+      <Empty icon="watch" title="Nothing to check against yet" action={<Button onClick={() => go('/setup')}>Load sample data</Button>}>
+        Once decisions are recorded, describe a plan here and see which ones it runs into.
+      </Empty>
+    );
+  }
 
   return (
     <section className="check">

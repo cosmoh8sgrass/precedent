@@ -78,3 +78,10 @@ test('a title reads as a rule, not as something said in a chat', () => {
   assert.equal(title("We're standardising on one message queue for all services."), 'Standardise on one message queue for all services');
   assert.equal(title('We are sticking with weekly releases for the app.'), 'Stick with weekly releases for the app');
 });
+
+test('a condition or a pointer to a decision is not a decision', () => {
+  for (const text of ['If we go with the cheaper vendor we would need another audit.', 'Once legal has approved the copy we can publish the page.', 'See ADR-12 for the background on this service.', 'Maybe we go with the second option after all.']) {
+    assert.equal(detectDecision(text), null, text);
+  }
+  assert.equal(detectDecision('After the spike we decided to keep one database.')?.pattern, 'we-decided');
+});

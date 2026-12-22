@@ -86,3 +86,9 @@ test('ordinary notes give nothing', () => {
   assert.deepEqual(decisionsInNotes('Ana is out on Friday.\nThe outcome was fine, let us look again next week.'), []);
   assert.deepEqual(decisionsInNotes(''), []);
 });
+
+test('a record that says its status in one line is read the same as one with a status section', () => {
+  const file = (title, status) => `# ${title}\n\n* ${status}\n* Deciders: Ana\n\n## Context and Problem Statement\n\nWe need one.\n\n## Decision Outcome\n\n${title} for every service.\n`;
+  const found = decisionsInNotes([file('Use REST', 'Status: superseded by ADR-0012'), file('Use gRPC', 'Status: proposed'), file('Use Postgres', 'Status: accepted')].join('\n'));
+  assert.deepEqual(found.map((d) => [d.title, d.status]), [['Use gRPC', 'proposed'], ['Use Postgres', 'accepted']]);
+});

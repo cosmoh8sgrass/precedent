@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { askAgent, notify, openInNewTab, searchUrl } from '../api.js';
 import { change, edit, prefetch, useResolver } from '../store.js';
 import { AlsoWatched, AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Skeleton, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, usePeople } from '../ui.jsx';
+import { ACTIVE_STATUSES } from '../../../../src/engine/pressure.js';
 import { lineageOf } from '../../../../src/engine/lineage.js';
 import { watchRecord } from '../../../../src/engine/terms.js';
 import ReachMap from './ReachMap.jsx';
@@ -14,6 +15,8 @@ const SOURCE_LABEL = {
   jira_issue: 'Captured from a work item',
   sample: 'Sample data',
 };
+const FIELD = { title: 'the title', statement: 'what was decided', rationale: 'the reason', alternatives: 'the alternatives', consequences: 'the consequences', watchTerms: 'the watch terms', anchors: 'what it applies to', reviewBy: 'the review date', decidedAt: 'the decision date' };
+const MARKED = { conflicts: 'going against this', complies: 'following this', acknowledged: 'seen', dismissed: 'not relevant' };
 const CHECK_SOURCE = { rule: 'Watch term', agent: 'Precedent agent', user: 'A person', mcp: 'Coding agent (MCP)' };
 
 function describeEvent(event, nameOf) {
@@ -23,7 +26,7 @@ function describeEvent(event, nameOf) {
     case 'created':
       return d.supersedes ? `${who} recorded this to replace ${d.supersedes}` : `${who} recorded this decision`;
     case 'updated':
-      return `${who} edited ${(d.fields || []).length ? d.fields.join(', ') : 'the decision'}`;
+      return `${who} edited ${(d.fields || []).length ? d.fields.map((field) => FIELD[field] || field).join(', ') : 'the decision'}`;
     case 'status_changed':
       return `${who} changed status from ${d.from} to ${d.to}`;
     case 'superseded':
@@ -35,7 +38,7 @@ function describeEvent(event, nameOf) {
     case 'taught':
       return `${who} added ${d.terms.map((t) => `“${t}”`).join(', ')} to the watch terms${d.from ? `, learned from ${d.from}` : ''}`;
     case 'checked':
-      return `${who} marked ${d.issueKey} as ${d.verdict}`;
+      return `${who} marked ${d.issueKey} as ${MARKED[d.verdict] || d.verdict}`;
     default:
       return event.type;
   }
@@ -139,7 +142,7 @@ function WatchRecord({ decision, checks, events, canAsk, onStop, onAdd }) {
 }
 
 export default function Decision({ hub, id, go, canAsk }) {
-  const { data: detail, error } = useResolver('decisions.get', { id });
+  const { data: detail, error, reload } = useResolver('decisions.get', { id });
   const { data: reach } = useResolver('decisions.reach', { id });
   const [busy, setBusy] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -217,7 +220,8 @@ export default function Decision({ hub, id, go, canAsk }) {
   // Checks arrive newest first, so the first one seen for a work item is where it stands now.
   const standing = new Map();
   for (const check of checks) if (!standing.has(String(check.issueId))) standing.set(String(check.issueId), check);
-  const openChecks = [...standing.values()].filter((c) => c.verdict === 'flagged' || c.verdict === 'conflicts');
+  const inForce = ACTIVE_STATUSES.includes(decision.status);
+  const openChecks = inForce ? [...standing.values()].filter((c) => c.verdict === 'flagged' || c.verdict === 'conflicts') : [];
   const unjudged = openChecks.filter((c) => c.verdict === 'flagged');
 
   return (
@@ -256,6 +260,11 @@ export default function Decision({ hub, id, go, canAsk }) {
         </div>
       </header>
 
+      {error ? (
+        <Banner tone="danger" icon="warning" title="Could not load the checks and activity" action={<Button onClick={reload}>Try again</Button>}>
+          {error}
+        </Banner>
+      ) : null}
       {superseded && successor ? (
         <Banner tone="warning" icon="lineage" title="This decision is no longer in force" action={<Button onClick={() => go(`/decision/${successor.id}`)}>Open {successor.key}</Button>}>
           It was replaced by {successor.key}: {successor.title}
@@ -369,7 +378,7 @@ export default function Decision({ hub, id, go, canAsk }) {
             ) : detail ? (
               <p className="muted">No work has been checked against this decision yet.</p>
             ) : (
-              <Skeleton rows={2} />
+              error ? null : <Skeleton rows={2} />
             )}
           </section>
         </div>
@@ -437,7 +446,7 @@ export default function Decision({ hub, id, go, canAsk }) {
               Activity
             </h3>
             <ul className="activity">
-              {detail ? null : <Skeleton rows={2} />}
+              {detail || error ? null : <Skeleton rows={2} />}
               {events.slice(0, 12).map((event) => (
                 <li key={event.id}>
                   <span>{describeEvent(event, nameOf)}</span>

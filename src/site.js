@@ -1,5 +1,6 @@
 import api, { getAppContext, route } from '@forge/api';
 import { kvs } from '@forge/kvs';
+import { installation } from './util/installation.js';
 
 export const AGENT_KEY = 'precedent-agent';
 export const AGENT_NAME = 'Precedent';
@@ -22,19 +23,21 @@ export function appIds() {
   return { appId: app.appAri.appId, environmentId: app.environmentAri.environmentId };
 }
 
-let cachedSite = null;
+const cachedSites = new Map();
 
 /** Remembers the site address so background functions can build links back to it. */
 export async function rememberSite({ siteUrl, cloudId }) {
   const next = { baseUrl: siteUrl || null, cloudId: cloudId || null };
+  const cachedSite = cachedSites.get(installation());
   if (cachedSite && (!next.baseUrl || cachedSite.baseUrl === next.baseUrl) && (!next.cloudId || cachedSite.cloudId === next.cloudId)) return;
   const stored = (await kvs.get(SITE_KEY)) || {};
   const merged = { baseUrl: next.baseUrl || stored.baseUrl || null, cloudId: next.cloudId || stored.cloudId || null };
   if (merged.baseUrl !== stored.baseUrl || merged.cloudId !== stored.cloudId) await kvs.set(SITE_KEY, merged);
-  cachedSite = merged;
+  cachedSites.set(installation(), merged);
 }
 
 export async function getSite() {
+  const cachedSite = cachedSites.get(installation());
   if (cachedSite?.baseUrl) return cachedSite;
   const stored = (await kvs.get(SITE_KEY)) || {};
   if (!stored.baseUrl) {
@@ -46,7 +49,7 @@ export async function getSite() {
       console.warn('Could not read site base URL', error.message);
     }
   }
-  cachedSite = stored;
+  cachedSites.set(installation(), stored);
   return stored;
 }
 

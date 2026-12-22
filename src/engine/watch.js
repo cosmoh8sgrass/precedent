@@ -13,6 +13,11 @@ import { canonical, conceptsIn, familiesOf, namesIn } from './concepts.js';
 const NEGATION = /\b(?:no|not|never|nothing|nor|without|cannot|\w+n['’]t|instead of|rather than)\b/i;
 const sentencesOf = (text) => String(text || '').split(/(?<=[.!?;])\s+|\n+/).filter(Boolean);
 
+// "We no longer use Jenkins, we use GitHub Actions" rules out one thing and chooses another. Each
+// half is read by itself. "No service may add a cache, or use MongoDB" stays whole.
+const NEXT_CLAUSE = /,?\s+but\s+(?!not\b)|,\s+(?=(?!(?:or|nor|and)\b)(?:\w+\s+){1,3}(?:use|uses|build|builds|run|runs|keep|keeps|stay|stays|go|goes|pick|picks)\b)/i;
+const clausesOf = (text) => sentencesOf(text).flatMap((sentence) => sentence.split(NEXT_CLAUSE));
+
 /** Whether two names are one thing: "Postgres" and "PostgreSQL", "React" and "React.js". */
 function sameThing(a, b) {
   const [short, long] = [canonical(a), canonical(b)].map((name) => name.replace(/[ .]/g, '')).sort((x, y) => x.length - y.length);
@@ -39,7 +44,7 @@ function guardOf(decision) {
 
   for (const term of decision.watchTerms) for (const { written } of conceptsIn(term)) watch(written);
   for (const { option } of decision.alternatives || []) for (const { written } of conceptsIn(option)) watch(written);
-  for (const sentence of [...sentencesOf(decision.title), ...sentencesOf(decision.statement)]) {
+  for (const sentence of [...clausesOf(decision.title), ...clausesOf(decision.statement)]) {
     const turn = sentence.search(NEGATION);
     if (turn < 0) for (const word of tokenize(sentence)) keptWords.add(word);
     for (const { written, start } of conceptsIn(sentence)) {
@@ -64,8 +69,8 @@ const familyWatched = (guard, written) => {
 // A verb that takes something away or keeps it out, then the thing itself a few words on. A word
 // such as "with" or "to" in between starts the part of the sentence about what comes instead.
 const AWAY =
-  /\b(?:remov\w+|remove|drop|dropping|delet\w+|retir\w+|replac\w+|get(?:ting)? rid of|uninstall\w*|deprecat\w+|sunset\w*|decommission\w*|eliminat\w+|disabl\w+|turn(?:ing)? off|clean(?:ing)? up|bann?\w*|block\w*|prevent\w*|forbid\w*|refus\w+|reject\w*|disallow\w*|mask\w*|redact\w*|hid(?:e|ing)|detect\w*|cap|limit\w*|(?:alert|warn|notify|fail)\w*(?: \w+){0,2} (?:when|if|on|about))\b((?:\s+\S+){0,7})\s*$/i;
-const INSTEAD = /\b(?:with|into|to|onto|us(?:e|ing)|via|for|by|so|because|and (?:add|use|move|switch|build|start))\b/i;
+  /\b(?:remov\w+|remove|drop|dropping|delet\w+|retir\w+|replac\w+|get(?:ting)? rid of|uninstall\w*|deprecat\w+|sunset\w*|decommission\w*|eliminat\w+|disabl\w+|turn(?:ing)? off|clean(?:ing)? up|ban|bans|banned|banning|block\w*|prevent\w*|forbid\w*|refus\w+|reject\w*|disallow\w*|mask\w*|redact\w*|hid(?:e|ing)|detect\w*|cap|limit\w*|(?:alert|warn|notify|fail)\w*(?: \w+){0,2} (?:when|if|on|about))\b((?:\s+\S+){0,7})\s*$/i;
+const INSTEAD = /\b(?:with|into|to|onto|us(?:e|ing)|via|for|by|so|because|(?:and|then) (?:add|use|move|switch|build|start|adopt|introduce|store|keep|put|save|write|run|create|go|set up|bring|try))\b/i;
 const NOT_THIS = /\b(?:no|not|never|nor|without|instead of|rather than|no longer|stop(?:ping)? using|avoid\w*|\w+n['’]t)\b(?:\s+[^\s,]+){0,3}\s*$/i;
 const MOVE = /\b(?:mov\w+|migrat\w+|switch\w*|convert\w*|port\w*|turn\w*|rebuil\w+|rewrit\w+|shift\w*|transition\w*|swap\w*)\b/i;
 const PULL = /\b(?:tak\w+|pull\w*|rip\w*|strip\w*)\b(?:\s+\S+){0,4}\s*$/i;

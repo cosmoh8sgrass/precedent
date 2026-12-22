@@ -47,16 +47,24 @@ function recordsIn(text) {
   let title = '';
   let record = null;
   let section = null;
+  let said = '';
   for (const line of text.split('\n')) {
     if (!bare(line)) {
       if (section) record[section] += '\n';
+      continue;
+    }
+    // Many templates give the status in one line above the first section.
+    const status = section ? null : line.match(/^\W*status\s*:\s*(\S.*)$/i);
+    if (status) {
+      said = status[1];
       continue;
     }
     const name = sectionOf(line);
     if (name) {
       // The same section twice means the next record has started without a heading we know.
       if (!record || (record[name] !== undefined && (name === 'status' || name === 'statement'))) {
-        record = { title };
+        record = { title, said };
+        said = '';
         records.push(record);
         title = '';
       }
@@ -76,7 +84,8 @@ function recordsIn(text) {
 }
 
 function fromRecord(record) {
-  if (NO_LONGER.test(record.status || '')) return null;
+  const status = record.status || record.said;
+  if (NO_LONGER.test(status)) return null;
   const statement = plain(record.statement);
   const title = bare(record.title || '').replace(NUMBERED, '');
   const alternatives = alternativesIn(record.alternatives || '');
@@ -88,7 +97,7 @@ function fromRecord(record) {
     rationale: plain(record.drivers || record.context || ''),
     consequences: plain(record.consequences || ''),
     alternatives: alternatives.filter((a) => a.reason || !chosen.includes(a.option.toLowerCase())),
-    status: NOT_YET.test(record.status || '') ? 'proposed' : 'accepted',
+    status: NOT_YET.test(status) ? 'proposed' : 'accepted',
   };
 }
 

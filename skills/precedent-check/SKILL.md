@@ -41,7 +41,7 @@ Say why a decision was made only from its `rationale`, and add nothing to it. If
 
 Sum up the rest in one line, such as "Five other standing decisions apply and nothing in this work item touches them." An entry looks like this:
 
-- 🔴 **PRC-3 Personal data of EU customers stays in EU regions**: conflicts. The work item says "stream every checkout event, including email and delivery address, to the us-east warehouse". Legal decided this to avoid per-vendor transfer assessments. Either pseudonymise the events and use the EU warehouse, or ask the owners to supersede PRC-3.
+- 🔴 **PRC-207 Refunds above 200 euros need a second approval**: conflicts. The work item says "refund the full order with one click". It was decided because two large refunds were paid twice last month. Either add the second approval above 200 euros, or ask the owners to supersede PRC-207.
 
 For a conflict, always give both ways forward: change the work, or supersede the decision. Never suggest quietly working around a decision.
 
@@ -49,7 +49,7 @@ For a conflict, always give both ways forward: change the work, or supersede the
 
 After reporting, call `log-precedent-check` once for each decision you wrote an entry for and judged "conflicts" or "complies", with a one or two sentence `explanation` quoting the work item. Do not log the decisions you only summed up, and do not log "needs a human call"; leave those for a person.
 
-`log-precedent-check` is only available when you were given a work item key. Skip it for a `check-proposal` on a plan with no work item.
+`log-precedent-check` needs a work item: one the user named, or the one they are viewing. Skip it when you judged a plan in words, even if a work item is open.
 
 ## Teach the flag
 

@@ -52,8 +52,10 @@ export function assess({ issue, active, viaByDecision, checks }) {
   let suggestions = 0;
   for (const decision of active) {
     const { terms, leaving } = signalOf(decision, reading);
-    const signal = finished ? [] : terms;
     const via = [...(viaByDecision.get(decision.id) || [])];
+    // The discussion that led to a decision names what it ruled out. That is no conflict.
+    const madeHere = decision.sourceRef && (decision.sourceRef === issue.key || via.some((v) => v.kind === 'direct'));
+    const signal = finished || madeHere ? [] : terms;
     const anchored = via.length > 0;
     const check = checks[decision.id] || null;
 

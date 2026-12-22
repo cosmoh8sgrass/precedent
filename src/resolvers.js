@@ -112,7 +112,11 @@ define('decisions.get', async ({ id }) => {
   const detail = await decisionDetail(requireId(id));
   if (!detail) throw new InputError('That decision no longer exists.');
   const canSee = await viewerCanSee(issueIdsOf(detail.checks));
-  return { ...detail, checks: detail.checks.filter(canSee) };
+  const checks = detail.checks.filter(canSee);
+  // The history names work items too, so it only names those the checks above may show.
+  const shown = new Set(checks.map((check) => check.issueKey));
+  const named = (event) => (event.type === 'taught' ? event.detail?.from : event.detail?.issueKey);
+  return { ...detail, checks, events: detail.events.filter((event) => !named(event) || shown.has(named(event))) };
 });
 
 define('decisions.reach', async ({ id }, context) => (await decisionReach(requireId(id), { cloudId: context.cloudId })) || { source: null, groups: [] });

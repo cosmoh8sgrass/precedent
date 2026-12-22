@@ -76,14 +76,25 @@ globalThis.fakeForge = {
     set: async (key, value) => (await wait(), calls.push(`kvs.set ${key}`), void fakeForge.store.set(key, structuredClone(value))),
     delete: async (key) => (await wait(), void fakeForge.store.delete(key)),
   },
+  installation: 'site-a',
   issues: new Map(),
+  /** Set to make some work items invisible to people. */
+  hidden: new Set(),
+  /** Existing comments by work item key, oldest first. */
+  threads: new Map(),
   properties: new Map(),
   /** jira(method, path, body, asUser) returns what Jira would, or undefined for a 404. */
-  jira(method, path, body) {
+  jira(method, path, body, asUser) {
     const [, id, rest = ''] = path.match(/^\/rest\/api\/3\/issue\/([^/?]+)(.*)$/) || [];
     if (id && rest.startsWith('/properties/')) return fakeForge.properties.set(id, body), {};
     if (id && rest.startsWith('/comment') && method === 'POST') return comments.push({ issue: id, body: JSON.stringify(body) }), { id: String(comments.length) };
-    if (path.startsWith('/rest/api/3/issue/bulkfetch')) return { issues: body.issueIdsOrKeys.map((wanted) => fakeForge.issues.get(String(wanted))).filter(Boolean) };
+    if (id && rest.startsWith('/comment')) {
+      const query = new URLSearchParams(path.split('?')[1]);
+      const thread = [...(fakeForge.threads.get(id) || [])];
+      if (query.get('orderBy') === '-created') thread.reverse();
+      return { comments: thread.slice(0, Number(query.get('maxResults'))), total: thread.length };
+    }
+    if (path.startsWith('/rest/api/3/issue/bulkfetch')) return { issues: body.issueIdsOrKeys.map((wanted) => fakeForge.issues.get(String(wanted))).filter((issue) => issue && !(asUser && fakeForge.hidden.has(issue.key))) };
     if (id) return [...fakeForge.issues.values()].find((issue) => issue.id === id || issue.key === id);
     if (path.startsWith('/rest/api/3/myself')) return { accountId: 'me', displayName: 'Cosmo' };
     if (path.startsWith('/rest/api/3/search/jql')) {
@@ -101,7 +112,7 @@ globalThis.fakeForge.client = (who) => ({
   async requestJira(path, { method = 'GET', body } = {}) {
     calls.push(`jira ${who} ${method} ${path.split('?')[0]}`);
     await wait();
-    return respond(fakeForge.jira(method, path, body && JSON.parse(body)));
+    return respond(fakeForge.jira(method, path, body && JSON.parse(body), who === 'user'));
   },
   async requestTeamworkGraph() {
     calls.push('graph');
@@ -113,7 +124,7 @@ globalThis.fakeForge.client = (who) => ({
 const modules = {
   '@forge/api': `
     export const route = (parts, ...values) => parts.reduce((path, part, i) => path + part + (i < values.length ? (values[i] instanceof URLSearchParams ? values[i] : encodeURIComponent(values[i])) : ''), '');
-    export const getAppContext = () => ({ appAri: { appId: 'app' }, environmentAri: { environmentId: 'env' } });
+    export const getAppContext = () => ({ appAri: { appId: 'app' }, environmentAri: { environmentId: 'env' }, installationAri: { installationId: fakeForge.installation } });
     export default { asUser: () => fakeForge.client('user'), asApp: () => fakeForge.client('app') };`,
   '@forge/sql': 'export const { sql, migrationRunner } = fakeForge;',
   '@forge/kvs': 'export const { kvs } = fakeForge;',

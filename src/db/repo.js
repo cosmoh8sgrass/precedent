@@ -1,16 +1,17 @@
 import { sql } from '@forge/sql';
 import { kvs } from '@forge/kvs';
 import { ensureSchema } from './schema.js';
+import { installation } from '../util/installation.js';
 import { parseJson } from '../util/text.js';
 
 export const KEY_PREFIX = 'PRC';
 
 export const decisionKey = (id) => `${KEY_PREFIX}-${id}`;
 
-/** Accepts "PRC-12", "prc 12", "12" or 12 and returns the numeric id, or null. */
+/** Accepts "PRC-12", "prc 12", "12", 12, "PRC-12: Title" or a link to the decision, and returns the numeric id, or null. */
 export function parseDecisionId(value) {
   if (value === null || value === undefined) return null;
-  const match = String(value).trim().match(/(\d+)\s*$/);
+  const match = String(value).trim().match(/(?:^|\bPRC[\s-]*|\bdecision\/)(\d+)\b/i);
   return match ? Number(match[1]) : null;
 }
 
@@ -33,8 +34,8 @@ async function run(text, params) {
   return result.rows;
 }
 
-// Whether the database has ever answered this copy of the app.
-let answered = false;
+// The sites whose database has ever answered this copy of the app.
+const answered = new Set();
 
 /**
  * Every query is a network round trip, so none waits for the schema check to answer first: the
@@ -45,10 +46,10 @@ let answered = false;
 async function query(text, params = []) {
   try {
     const rows = await run(text, params);
-    answered = true;
+    answered.add(installation());
     return rows;
   } catch (error) {
-    if ((await ensureSchema()) || !answered) return run(text, params);
+    if ((await ensureSchema()) || !answered.has(installation())) return run(text, params);
     throw error;
   }
 }

@@ -13,8 +13,8 @@ const PATTERNS = [
   { name: 'adr', regex: /\bADR[-\s]?\d+\b/ },
 ];
 
-// Questions and hypotheticals read like decisions to a regex but are the opposite.
-const NEGATIVE = /\?\s*$|\b(should we|shall we|have we decided|haven['’]t decided|not decided|undecided|need to decide|to be decided|tbd)\b/i;
+// Questions, conditions and hypotheticals read like decisions to a regex but are the opposite.
+const NEGATIVE = /\?\s*$|^\W*(?:if|once|until|unless|see|maybe)\b|\b(should we|shall we|have we decided|haven['’]t decided|not decided|undecided|need to decide|to be decided|tbd)\b/i;
 
 /** Every sentence of a text that records a decision: [{ excerpt, pattern }]. */
 export function detectDecisions(text) {

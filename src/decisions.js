@@ -203,7 +203,7 @@ export async function supersedeDecision(id, raw, actor) {
         status: 'accepted',
         tags: previous.tags,
         ...input,
-        watchTerms: input.watchTerms?.length ? input.watchTerms : previous.watchTerms,
+        watchTerms: input.watchTerms ?? previous.watchTerms,
         anchors: input.anchors?.length ? input.anchors : previous.anchors.map(({ kind, ref, label }) => ({ kind, ref, label })),
         deciders: input.deciders?.length ? input.deciders : actor ? [actor] : previous.deciders,
         createdBy: actor,

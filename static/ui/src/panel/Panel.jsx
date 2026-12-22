@@ -134,6 +134,11 @@ function Item({ item, issue, canAsk, onCheck }) {
                 Work now complies
               </Button>
             ) : null}
+            {state === 'clear' ? (
+              <Button kind="subtle" onClick={() => act('conflicts', 'This work goes against the decision.')}>
+                It conflicts after all
+              </Button>
+            ) : null}
             {state === 'applies' ? (
               <Button icon="check" onClick={() => act('acknowledged', '')}>
                 Got it

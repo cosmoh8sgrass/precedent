@@ -88,3 +88,31 @@ test('a new watch term is refused when it would raise more noise than it is wort
   // Work that is flagged today gains nothing and loses nothing from one more word.
   assert.equal(verdict('gift', { open: work(11, 'Add a gift wizard') }), null);
 });
+
+test('a word that only starts like "ban" does not count as keeping something out', () => {
+  assert.deepEqual(runsInto(decision({ watchTerms: ['document store'] }), 'Store bank statements in a document store').terms, ['document store']);
+  assert.deepEqual(runsInto(decision({ watchTerms: ['without a flag'] }), 'Release the banner without a flag').terms, ['without a flag']);
+  assert.deepEqual(runsInto(decision({ watchTerms: ['mongodb'] }), 'Ban MongoDB in new services').terms, []);
+});
+
+test('dropping one thing and adopting another is not leaving the second one', () => {
+  for (const title of ['Drop Postgres and adopt MongoDB', 'Remove the session table and introduce MongoDB', 'Retire the relational database and store orders in MongoDB']) {
+    assert.deepEqual(runsInto(decision({ watchTerms: ['mongodb'] }), title).terms, ['mongodb'], title);
+  }
+  assert.deepEqual(runsInto(decision({ watchTerms: ['mongodb'] }), 'Drop MongoDB and adopt Postgres').terms, []);
+});
+
+test('naming what was turned down first does not rule out what was chosen', () => {
+  const chosen = decision({ title: 'We no longer use MongoDB, new services use PostgreSQL', watchTerms: [] });
+  assert.deepEqual(runsInto(chosen, 'Index the orders table in PostgreSQL').terms, []);
+  assert.deepEqual(runsInto(chosen, 'Keep carts in MongoDB').terms, ['MongoDB']);
+  const list = decision({ title: 'No service may add a cache, or use MongoDB' });
+  assert.deepEqual(runsInto(list, 'Keep carts in MongoDB').terms, ['MongoDB']);
+});
+
+test('everyday words are not mistaken for product names', () => {
+  const eu = decision({ watchTerms: ['us region'] });
+  assert.deepEqual(runsInto(eu, 'Let us account for refunds in the report').terms, []);
+  const money = decision({ watchTerms: ['float'] });
+  assert.deepEqual(runsInto(money, 'Double-check the invoice total').terms, []);
+});

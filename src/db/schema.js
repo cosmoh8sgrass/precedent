@@ -1,5 +1,6 @@
 import { migrationRunner } from '@forge/sql';
 import { kvs } from '@forge/kvs';
+import { installation } from '../util/installation.js';
 
 const SCHEMA_VERSION = 3;
 const VERSION_KEY = 'schema:version';
@@ -110,19 +111,25 @@ const migrations = migrationRunner
     )`
   );
 
-let checked = null;
+const checked = new Map();
 
 /**
- * Applies pending migrations once per running container. Resolves to true when there was something
+ * Applies pending migrations once per site and running container. Resolves to true when there was something
  * to apply. Called from the install trigger, beside every request (a user can open the app before
  * the install event has been processed), and by a query that failed, which may have run too early.
  */
 export function ensureSchema() {
-  checked ||= bringUpToDate().catch((error) => {
-    checked = null;
-    throw error;
-  });
-  return checked;
+  const site = installation();
+  if (!checked.has(site)) {
+    checked.set(
+      site,
+      bringUpToDate().catch((error) => {
+        checked.delete(site);
+        throw error;
+      })
+    );
+  }
+  return checked.get(site);
 }
 
 async function bringUpToDate() {

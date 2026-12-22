@@ -68,13 +68,14 @@ export async function getIssue(idOrKey, { asUser = false, fields = ISSUE_FIELDS 
   return simplifyIssue(await readJson(response, `Reading issue ${idOrKey}`));
 }
 
+/** The newest comments, oldest of them first. A long discussion settles at its end. */
 export async function getComments(idOrKey, { asUser = false, max = 50 } = {}) {
   const response = await client(asUser).requestJira(
-    route`/rest/api/3/issue/${idOrKey}/comment?maxResults=${max}&orderBy=created`,
+    route`/rest/api/3/issue/${idOrKey}/comment?maxResults=${max}&orderBy=-created`,
     { headers: { Accept: 'application/json' } }
   );
   const data = await readJson(response, `Reading comments of ${idOrKey}`);
-  return (data.comments || []).map(toComment);
+  return (data.comments || []).map(toComment).reverse();
 }
 
 export async function addComment(idOrKey, adfBody, { asUser = false } = {}) {
@@ -148,6 +149,7 @@ const toComment = (c) => ({
   author: c.author?.accountId || null,
   authorName: c.author?.displayName || 'Unknown',
   byApp: c.author?.accountType === 'app',
+  restricted: Boolean(c.visibility),
   created: c.created,
   text: adfToText(c.body),
 });

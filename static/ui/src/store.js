@@ -155,11 +155,10 @@ export function useResolver(name, payload) {
   const [error, setError] = useState(null);
 
   const reload = useCallback(
-    () =>
-      refresh(name, payload).then(
-        () => setError(null),
-        (failure) => setError(failure.message)
-      ),
+    () => {
+      setError(null);
+      return refresh(name, payload).catch((failure) => setError(failure.message));
+    },
     // The key stands for the name and the payload; the payload itself is a new object every time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key]

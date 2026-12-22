@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addIssue, announced, calls, comments, context, roundsDuring } from './support/forge.mjs';
 
-const { resolver, onIssueEvent, dailySweep, checkProposal, recordDecision, logCheck, addWatchTerms } = await import('../src/index.js');
+const { resolver, onIssueEvent, dailySweep, checkProposal, recordDecision, logCheck, addWatchTerms, getDecision, listForReview, getWorkItemDiscussion } = await import('../src/index.js');
 
 const call = async (name, payload = {}, extension = {}) => {
   const answer = await resolver[name]({ payload, context: { ...context, extension } });
@@ -158,4 +158,66 @@ test('screens wait for as few round trips as possible', async () => {
   assert.equal(await roundsDuring(() => panel(101, 'PAY-2')), 2);
   // Look up, store, sum up the standing of the work item, publish it.
   assert.equal(await roundsDuring(() => call('issue.check', { issueKey: 'PAY-4', decisionId: 1, verdict: 'complies' })), 4);
+});
+
+const agentCall = { context: { cloudId: 'cloud', agentId: 'precedent' } };
+const asMe = { principal: { accountId: 'me' } };
+
+test('a decision whose scope cannot be read is refused instead of being applied to the whole site', async () => {
+  const before = (await call('hub.load')).list.decisions.length;
+  const answer = await recordDecision({ ...agentCall, title: 'Payments only', statement: 'Only the payments team does this.', rationale: 'Asked.', appliesTo: 'Payments Team space' }, asMe);
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /Payments Team space/);
+  assert.equal((await call('hub.load')).list.decisions.length, before);
+});
+
+test('watch terms that were all removed while replacing a decision stay removed', async () => {
+  const { decision: original } = await record({ title: 'One relational database', watchTerms: ['graphdb'] });
+  const { decision: next } = await call('decisions.supersede', { id: original.id, decision: { title: 'Any database is fine', statement: 'Teams choose.', watchTerms: [] } });
+  assert.deepEqual(next.watchTerms, []);
+});
+
+test('an agent never repeats a note about work the person asking cannot open', async () => {
+  const { decision } = await record({ title: 'Salaries stay in the payroll tool', watchTerms: ['salary sheet'] });
+  addIssue({ id: 130, key: 'HR-1', summary: 'Prepare the salary sheet', description: '' });
+  await logCheck({ ...agentCall, issueKey: 'HR-1', decisionKey: decision.key, verdict: 'conflicts', explanation: 'It says "layoff list for March".' }, asMe);
+  const ask = async () => JSON.stringify([await getDecision({ ...agentCall, decisionKey: decision.key }, asMe), await listForReview(agentCall, asMe)]);
+  assert.match(await ask(), /HR-1/);
+  fakeForge.hidden.add('HR-1');
+  const answer = await ask();
+  assert.doesNotMatch(answer, /HR-1|layoff/);
+  assert.doesNotMatch(JSON.stringify(await call('decisions.get', { id: decision.id })), /HR-1|layoff/);
+  fakeForge.hidden.clear();
+});
+
+test('a verdict lands on the work item and the decision that were named, however they were written', async () => {
+  const { decision } = await record({ title: 'Named clearly' });
+  addIssue({ id: 131, key: 'PAY-31', summary: 'The one that was named' });
+  addIssue({ id: 132, key: 'PAY-32', summary: 'The one on the screen' });
+  const viewing = { context: { cloudId: 'cloud', agentId: 'precedent', jira: { issueKey: 'PAY-32' } } };
+  const { logged } = await logCheck({ ...viewing, issueKey: 'https://team.example/browse/PAY-31', decisionKey: `${decision.key}: Checkout v2`, verdict: 'complies', explanation: 'Fine.' }, asMe);
+  assert.deepEqual([logged.workItem, logged.decision], ['PAY-31', decision.key]);
+  assert.equal((await logCheck({ ...viewing, decisionKey: 'PAY-142', verdict: 'complies', explanation: 'x' }, asMe)).ok, false);
+});
+
+test('the end of a long discussion, where it settles, reaches the agent', async () => {
+  addIssue({ id: 133, key: 'PAY-33', summary: 'Which queue?' });
+  const comment = (n) => ({ id: String(n), author: { accountId: 'ana', displayName: 'Ana' }, created: '2026-01-01T00:00:00.000Z', body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: n === 60 ? 'We decided on one queue.' : `Thought ${n}` }] }] } });
+  fakeForge.threads.set('PAY-33', Array.from({ length: 60 }, (_, i) => comment(i + 1)));
+  const { comments: heard } = await getWorkItemDiscussion({ ...agentCall, issueKey: 'PAY-33' }, asMe);
+  assert.equal(heard.at(-1).text, 'We decided on one queue.');
+});
+
+test('a flag from a decision made for other work shows on the panel but notifies nobody', async () => {
+  addIssue({ id: 140, key: 'PAY-40', summary: 'Rebuild the invoices page' });
+  const { decision } = await record({ title: 'Invoices are one document', watchTerms: ['split invoice'], anchors: [{ kind: 'issue', ref: '140', label: 'PAY-40' }] });
+  addIssue({ id: 141, key: 'HR-2', summary: 'Explain what a split invoice is to new joiners' });
+  addIssue({ id: 142, key: 'PAY-42', summary: 'Offer a split invoice', parent: { id: '140', key: 'PAY-40' } });
+  const created = (id) => onIssueEvent({ eventType: 'avi:jira:created:issue', issue: fakeForge.issues.get(String(id)) }, context);
+  const before = comments.length;
+  await created(141);
+  assert.equal(comments.length, before);
+  assert.equal((await panel(141, 'HR-2')).items.find((i) => i.decision.id === decision.id).state, 'flagged');
+  await created(142);
+  assert.equal(comments.length, before + 1);
 });

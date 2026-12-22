@@ -1,14 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { askAgent, notify, openInNewTab, searchUrl } from '../api.js';
 import { change, edit, useResolver } from '../store.js';
 import { Banner, Button, Icon, IssueLink, Lozenge, Skeleton, Toggle, ago } from '../ui.jsx';
 
-const STARTERS = ['Does moving checkout sessions to a NoSQL document store go against anything we decided?', 'Which decisions are overdue for review?', 'Draft a decision record from the discussion on this work item.'];
+const STARTERS = ['Does moving checkout sessions to a NoSQL document store go against anything we decided?', 'Which decisions are overdue for review?', 'Why do we keep everything in one relational database?'];
+
+// Creating the scenario goes on when someone leaves this tab, so what is running is kept out here.
+let running = null;
 
 function SampleData({ go }) {
   const { data, error: unavailable } = useResolver('projects.list');
   const [chosen, setChosen] = useState('');
-  const [busy, setBusy] = useState(null);
+  const [busy, setBusy] = useState(running?.action || null);
   const [failed, setFailed] = useState('');
 
   const projects = data?.projects;
@@ -17,12 +20,19 @@ function SampleData({ go }) {
   const result = data?.scenario;
   const error = failed || unavailable;
 
+  useEffect(() => {
+    running?.done.then(() => setBusy(null));
+  }, []);
+
   async function run(action) {
+    let finish;
+    running = { action, done: new Promise((resolve) => (finish = resolve)) };
     setBusy(action);
     setFailed('');
     try {
       if (action === 'load') {
-        await change('sample.load', { projectKey });
+        const scenario = await change('sample.load', { projectKey });
+        edit('projects.list', undefined, (known) => ({ ...known, scenario }));
         notify('Sample scenario created');
       } else {
         const { removed } = await change('sample.clear');
@@ -31,6 +41,8 @@ function SampleData({ go }) {
     } catch (failure) {
       setFailed(failure.message);
     } finally {
+      running = null;
+      finish();
       setBusy(null);
     }
   }
@@ -78,7 +90,7 @@ function SampleData({ go }) {
           </strong>
           <ol>
             <li>
-              Open <IssueLink issueKey={result.issues.sessionStore} /> (session store). The Precedent panel on the right shows the decision it runs into, and why. Choose <em>Check with Precedent</em> for the agent's verdict.
+              Open <IssueLink issueKey={result.issues.sessionStore} /> (session store) and expand the Precedent panel on the right. It shows the decision this work runs into, and why. Choose <em>Check with Precedent</em> for the agent's verdict.
             </li>
             <li>
               Open <IssueLink issueKey={result.issues.cache} /> (delivery estimates). It trips the same watch term but stays inside the decision. The agent tells the two apart.
@@ -211,7 +223,7 @@ function CopyRow({ text }) {
 }
 
 const SEARCHES = ['precedentStatus = conflict', 'precedentStatus in (conflict, review)', 'precedentDecision = "PRC-1"'];
-const WORKFLOW_PROMPT = 'Check this work item against our recorded decisions. Log a verdict with log-precedent-check for every decision whose watch terms were found.';
+const WORKFLOW_PROMPT = 'Check this work item against our recorded decisions. Log a verdict with log-precedent-check for every decision whose watch terms were found, and for any other decision it conflicts with.';
 
 /** What makes decisions count outside this app: Jira search, and the workflow work moves through. */
 function Workflow() {
@@ -304,7 +316,7 @@ function Automation({ settings }) {
       <div className="toggles">
         <Toggle checked={settings.autoFlag} onChange={(value) => set('autoFlag', value)} label="Flag work that mentions a watch term" hint="Runs when a work item is created or its summary, description, labels or links change." />
         <Toggle checked={settings.autoComment} disabled={!settings.autoFlag} onChange={(value) => set('autoComment', value)} label="Comment on the work item when a new flag is raised" hint="One comment per new flag, never repeated on later edits." />
-        <Toggle checked={settings.detectDecisions} onChange={(value) => set('detectDecisions', value)} label="Look for decisions in comments and new work items" hint="Matches phrases such as “we decided” or “going with”. Matches wait in the Inbox for a person." />
+        <Toggle checked={settings.detectDecisions} onChange={(value) => set('detectDecisions', value)} label="Look for decisions in comments and new work items" hint="Matches phrases such as “we decided” or “we’re going with”. Matches wait in the Inbox for a person." />
       </div>
     </section>
   );

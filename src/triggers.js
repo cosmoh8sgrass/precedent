@@ -93,9 +93,12 @@ export async function onIssueEvent(event, context) {
 /** Records the new flags on a checked work item and tells the people working on it, once. */
 export async function flagAndNotify(evaluation, settings) {
   const fresh = await persistFlags(evaluation, null);
-  if (!fresh.length || !settings.autoComment) return fresh;
+  // A decision made for one epic can still be worth a look elsewhere, so the panel shows it. A
+  // comment notifies people, and is kept for work the decision really applies to.
+  const applying = fresh.filter((item) => item.anchored);
+  if (!applying.length || !settings.autoComment) return fresh;
   try {
-    await addComment(evaluation.issue.id, flagComment(fresh, await getSite()));
+    await addComment(evaluation.issue.id, flagComment(applying, await getSite()));
   } catch (error) {
     console.warn('Could not comment on', evaluation.issue.key, error?.message || error);
   }

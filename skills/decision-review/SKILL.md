@@ -29,7 +29,7 @@ Decisions go stale. The reason behind one stops being true, and people either fo
 
 One line with the count, then a short entry per decision:
 
-- **PRC-4 Every customer-facing change ships behind a feature flag**: review date passed 12 days ago. The rationale (safe releases during business hours) still holds. Recommend re-confirming.
+- **PRC-207 Refunds above 200 euros need a second approval**: review date passed 30 days ago. The rationale (two refunds were paid twice) still holds. Recommend re-confirming.
 
 ## Replacing a decision
 

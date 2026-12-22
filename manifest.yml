@@ -350,7 +350,7 @@ modules:
           title: Watch terms
           type: string
           required: false
-          description: Comma-separated words that would appear in work that conflicts with the NEW decision. Omit to keep the old ones.
+          description: Comma-separated words that would appear in work that conflicts with the NEW decision. Always give them when the new decision allows something the old one ruled out. Omit only if the same things are still ruled out.
 
     - key: log-precedent-check
       name: Log a check of work against a decision

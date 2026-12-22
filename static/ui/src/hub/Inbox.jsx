@@ -57,7 +57,7 @@ function LookBack() {
       {result ? (
         <p className="look-back-result" role="status">
           {result.found
-            ? `Read ${plural(result.read, 'work item')} in ${result.project.name} that talk${result.read === 1 ? 's' : ''} about decisions and found ${plural(result.found, 'decision')}, ${result.added ? `${result.added} of them new` : 'none of them new'}.`
+            ? `Read ${plural(result.read, 'work item')} in ${result.project.name} that talk${result.read === 1 ? 's' : ''} about decisions and found ${plural(result.found, 'decision')}, ${result.added ? result.found === 1 ? 'which is new' : `${result.added} of them new` : result.found === 1 ? 'which was already known' : 'none of them new'}.`
             : `Read ${plural(result.read, 'work item')} in ${result.project.name} and found no decisions in the discussions.`}
           {result.more ? ' Older work was not read.' : ''}
         </p>
@@ -205,7 +205,7 @@ export default function Inbox({ hub, go, canAsk }) {
         </ul>
       ) : (
         <Empty icon="inbox" title="Inbox zero">
-          When someone writes “we decided…”, “going with…” or “Decision:” in a comment or a work item, it lands here for you to confirm.
+          When someone writes “we decided…”, “we’re going with…” or “Decision:” in a comment or a work item, it lands here for you to confirm.
         </Empty>
       )}
     </section>

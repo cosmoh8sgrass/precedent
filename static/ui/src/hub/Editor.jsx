@@ -3,7 +3,7 @@ import { ACTIVE_STATUSES } from '../../../../src/engine/pressure.js';
 import { relatedDecisions } from '../../../../src/engine/related.js';
 import { alsoWatched } from '../../../../src/engine/watch.js';
 import { askAgent, call, notify } from '../api.js';
-import { change, peek, read, useResolver } from '../store.js';
+import { change, edit, peek, read, useResolver } from '../store.js';
 import { AlsoWatched, AnchorChip, Banner, Button, Icon, IssueLink, Skeleton, Term } from '../ui.jsx';
 
 const EVERYONE = { kind: 'global', ref: '*', label: 'Everyone' };
@@ -352,6 +352,9 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, fromInbox
       else result = await change('decisions.save', { id: mode === 'edit' ? id : undefined, decision });
       const { decision: saved, flagged } = result;
       const title = mode === 'supersede' ? `${saved.key} now replaces ${origin.key}` : `${saved.key} ${mode === 'edit' ? 'updated' : 'recorded'}`;
+      // Shown at once; the list that comes back from the backend a moment later replaces it.
+      edit('hub.load', undefined, (known) => ({ ...known, list: { ...known.list, decisions: known.list.decisions.map((d) => (d.id === saved.id ? saved : d)) } }));
+      if (candidate) edit('inbox.list', undefined, ({ candidates }) => ({ candidates: candidates.filter((c) => c.id !== candidate.id) }));
       notify(title, 'success', flagged ? `${flagged} open work item${flagged > 1 ? 's' : ''} flagged for review.` : undefined);
       go(`/decision/${saved.id}`);
     } catch (failure) {
@@ -401,7 +404,7 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, fromInbox
         </Banner>
       ) : null}
       {error ? (
-        <Banner tone="danger" icon="warning" title="This could not be saved">
+        <Banner tone="danger" icon="warning" title={candidateId && !candidate ? 'Already dealt with' : 'This could not be saved'}>
           {error}
         </Banner>
       ) : null}
