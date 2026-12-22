@@ -3,6 +3,8 @@
 // outside Jira. It is never part of the production bundle.
 
 import { setGlobalTheme } from '@atlaskit/tokens';
+import { assess } from '../../../src/engine/assess.js';
+import { openWorkHits } from '../../../src/engine/backlog.js';
 
 const day = 86400000;
 const iso = (offsetDays) => new Date(Date.now() - offsetDays * day).toISOString();
@@ -23,10 +25,10 @@ const decisions = [
 ].map((d) => ({ supersededBy: null, ...d, key: `PRC-${d.id}`, deciders: [ME], sourceType: 'sample', sourceRef: null, sourceUrl: null, createdBy: ME, createdAt: d.decidedAt, updatedAt: d.decidedAt, seq: 1, isSample: true, reviewDue: Boolean(d.reviewBy && d.status === 'accepted' && d.reviewBy < new Date().toISOString()) }));
 
 const issues = {
-  'TD-43': { id: '10102', key: 'TD-43', summary: 'Move checkout session state into a NoSQL document store' },
-  'TD-44': { id: '10103', key: 'TD-44', summary: 'Export checkout events to the US-hosted analytics warehouse' },
-  'TD-45': { id: '10104', key: 'TD-45', summary: 'Add a progress stepper to checkout' },
-  'TD-42': { id: '10101', key: 'TD-42', summary: 'Let returning customers pay with a saved card' },
+  'TD-43': { id: '10102', key: 'TD-43', summary: 'Move checkout session state into a NoSQL document store', description: '' },
+  'TD-44': { id: '10103', key: 'TD-44', summary: 'Export checkout events to the US-hosted analytics warehouse', description: 'Stream them to us-east.' },
+  'TD-45': { id: '10104', key: 'TD-45', summary: 'Add a progress stepper to checkout', description: 'A multi-step wizard with three steps.' },
+  'TD-42': { id: '10101', key: 'TD-42', summary: 'Let returning customers pay with a saved card', description: '' },
 };
 
 let checks = [
@@ -45,10 +47,7 @@ const query = new URLSearchParams(window.location.search);
 const moduleType = query.get('module') === 'panel' ? 'jira:issueContext' : 'jira:globalPage';
 const panelIssue = query.get('issue') || 'TD-43';
 
-const openWork = (terms) =>
-  Object.values(issues)
-    .map((issue) => ({ ...issue, status: 'To Do', statusCategory: 'new', terms: terms.filter((t) => issue.summary.toLowerCase().includes(t)) }))
-    .filter((issue) => issue.terms.length);
+const openWork = (decision) => openWorkHits(Object.values(issues).map((issue) => ({ ...issue, status: 'To Do', statusCategory: 'new' })), { title: '', statement: '', alternatives: [], watchTerms: [], ...decision });
 
 const brief = (d) => ({ id: d.id, key: d.key, title: d.title, status: d.status, decidedAt: d.decidedAt });
 
@@ -64,24 +63,12 @@ function evaluate(issueKey) {
     5: [{ kind: 'parent', label: 'TD-41' }],
     7: [{ kind: 'global', label: 'Everyone' }],
   };
-  const signals = { 'TD-43': { 1: ['nosql', 'document store'] }, 'TD-44': { 2: ['us-east', 'us-hosted'] }, 'TD-45': { 3: ['wizard', 'multi-step', 'stepper'] } }[issueKey] || {};
-  const order = { conflict: 0, flagged: 1, applies: 2, acknowledged: 3, clear: 4, suggested: 5 };
-  const items = decisions
-    .filter((d) => paths[d.id] && ['accepted', 'proposed'].includes(d.status))
-    .map((decision) => {
-      const check = latest[decision.id] || null;
-      const signal = signals[decision.id] || [];
-      const state = check?.verdict === 'conflicts' ? 'conflict' : check?.verdict === 'complies' ? 'clear' : check?.verdict === 'acknowledged' ? 'acknowledged' : signal.length ? 'flagged' : 'applies';
-      return { decision, via: paths[decision.id], signal, check, state, anchored: true };
-    })
-    .sort((a, b) => order[a.state] - order[b.state]);
-  const tally = { conflict: 0, flagged: 0, applies: 0, acknowledged: 0, clear: 0, suggested: 0 };
-  for (const item of items) tally[item.state] += 1;
+  const active = decisions.filter((d) => ['accepted', 'proposed'].includes(d.status));
+  const viaByDecision = new Map(active.filter((d) => paths[d.id]).map((d) => [d.id, paths[d.id]]));
   return {
     issue,
     context: { source: 'teamwork-graph', ancestors: [{ id: '10100', key: 'TD-41', summary: 'Checkout v2: one-page checkout' }], blockers: issueKey === 'TD-42' ? [{ id: '10102', key: 'TD-43' }] : [], linked: [], goals: [{ ari: 'g1', name: 'Lift checkout conversion to 4%' }] },
-    items,
-    tally,
+    ...assess({ issue, active, viaByDecision, checks: latest }),
     candidates: candidates.filter((c) => c.issueKey === issueKey && c.status === 'new'),
   };
 }
@@ -130,8 +117,8 @@ const handlers = {
     }));
     return { source: 'teamwork-graph', groups };
   },
-  'openWork.preview': ({ decision }) => ({ issues: openWork(decision.watchTerms) }),
-  'openWork.check': ({ id }) => ({ found: openWork(decisions.find((d) => d.id === Number(id)).watchTerms).length, flagged: 0 }),
+  'openWork.preview': ({ decision }) => ({ issues: openWork(decision) }),
+  'openWork.check': ({ id }) => ({ found: openWork(decisions.find((d) => d.id === Number(id))).length, flagged: 0 }),
   'decisions.save': ({ id, decision }) => {
     if (!decision.title?.trim()) throw new Error('A decision needs a title.');
     if (id) {
@@ -142,7 +129,7 @@ const handlers = {
     const created = { ...decisions[0], ...decision, id: nextId, key: `PRC-${nextId}`, status: decision.status || 'accepted', decidedAt: decision.decidedAt || iso(0), createdAt: iso(0), sourceType: 'manual', isSample: false, reviewDue: false, supersededBy: null, tags: [], alternatives: decision.alternatives || [] };
     nextId += 1;
     decisions.push(created);
-    return { decision: created, flagged: openWork(created.watchTerms).length };
+    return { decision: created, flagged: openWork(created).length };
   },
   'decisions.supersede': ({ id, decision }) => {
     const previous = decisions.find((d) => d.id === Number(id));
@@ -185,6 +172,7 @@ const handlers = {
     const named = (c) => ({ ...c, decisionKey: byId.get(c.decisionId).key, decisionTitle: byId.get(c.decisionId).title });
     return {
       inForce: decisions.filter((d) => d.status === 'accepted').length,
+      plans: { total: 14, stopped: 5 },
       reviewDue: decisions.filter((d) => d.reviewDue).map((d) => ({ id: d.id, key: d.key, title: d.title, reviewBy: d.reviewBy })),
       contested: [1, 2, 3].map((id, index) => ({ id, key: byId.get(id).key, title: byId.get(id).title, hits: 3 - index })),
       openFlags: open.map(named),

@@ -91,7 +91,7 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * is only tried after the endings that take it, so that "go" does not match "goes" and "us" does
  * not match "uses".
  */
-function patternFor(term, between = '[\\s_-]{0,3}') {
+function patternFor(term, between = '') {
   const lower = term.toLowerCase();
   const plural = !/[a-z]$/.test(lower) ? '' : lower.length > 2 && /(s|x|z|ch|sh)$/.test(lower) ? '(?:es)?' : 's?';
   return lower.split(/[\s_-]+/).filter(Boolean).map(escapeRegExp).join(between) + plural;
@@ -110,15 +110,9 @@ function patternForPhrase(term) {
 
 const wholeWord = (pattern) => new RegExp(`(?<![a-z0-9])(?:${pattern})(?![a-z0-9])`, 'gi');
 
-/** One pattern for a fixed list of terms, longest first, so "mongodb atlas" is not cut down to "mongodb". */
-export const patternForAll = (terms) => wholeWord([...terms].sort((x, y) => y.length - x.length).map((term) => patternFor(term)).join('|'));
-
-/** Every place a pattern matches: [{ written, start, end }]. */
-export const mentionsOf = (text, pattern) => [...text.matchAll(pattern)].map((m) => ({ written: m[0], start: m.index, end: m.index + m[0].length }));
-
 const patterns = new Map();
 
-/** Every place one term is mentioned in a text. */
+/** Every place one term is mentioned in a text: [{ written, start, end }]. */
 export function findTerm(text, raw) {
   const term = String(raw || '').trim();
   if (!text || term.length < 2) return [];
@@ -126,7 +120,7 @@ export function findTerm(text, raw) {
     if (patterns.size > 5000) patterns.clear();
     patterns.set(term, wholeWord(patternForPhrase(term)));
   }
-  return mentionsOf(text, patterns.get(term));
+  return [...text.matchAll(patterns.get(term))].map((m) => ({ written: m[0], start: m.index, end: m.index + m[0].length }));
 }
 
 /** Flattens Atlassian Document Format into plain text. Also accepts plain strings. */

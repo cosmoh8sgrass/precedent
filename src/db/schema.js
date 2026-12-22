@@ -1,7 +1,7 @@
 import { migrationRunner } from '@forge/sql';
 import { kvs } from '@forge/kvs';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const VERSION_KEY = 'schema:version';
 
 // ISO-8601 strings are stored instead of DATETIME: Forge SQL returns dates as strings anyway,
@@ -99,7 +99,16 @@ const migrations = migrationRunner
   // Jira sends "created" and "updated" for the same new work item within milliseconds. A unique
   // key on automatic flags lets the database, not timing, decide which run raises the flag.
   .enqueue('v006_checks_dedupe_column', 'ALTER TABLE checks ADD COLUMN IF NOT EXISTS dedupe_key VARCHAR(96) NULL')
-  .enqueue('v007_checks_dedupe_index', 'CREATE UNIQUE INDEX IF NOT EXISTS uq_checks_dedupe ON checks (dedupe_key)');
+  .enqueue('v007_checks_dedupe_index', 'CREATE UNIQUE INDEX IF NOT EXISTS uq_checks_dedupe ON checks (dedupe_key)')
+  .enqueue(
+    'v008_create_plan_checks',
+    `CREATE TABLE IF NOT EXISTS plan_checks (
+      id INT PRIMARY KEY AUTO_INCREMENT,
+      caller VARCHAR(20) NOT NULL,
+      stopped_by TEXT,
+      created_at VARCHAR(32) NOT NULL
+    )`
+  );
 
 let checked = null;
 

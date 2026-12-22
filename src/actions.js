@@ -211,6 +211,7 @@ export async function proposalReport({ proposal: raw, projectKey }, site) {
 export async function checkProposal(payload, context) {
   return guarded('check proposal', payload, context, async ({ site }) => {
     const report = await proposalReport(payload, site);
+    await repo.logPlanCheck(callerOf(payload), report.decisions.filter((d) => d.watchTermsFound.length).map((d) => d.key));
     return {
       ok: true,
       ...report,

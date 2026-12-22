@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addIssue, announced, calls, comments, context, latency } from './support/forge.mjs';
+import { addIssue, announced, calls, comments, context, roundsDuring } from './support/forge.mjs';
 
 const { resolver, onIssueEvent, checkProposal, recordDecision } = await import('../src/index.js');
 
@@ -81,29 +81,18 @@ test('an outside agent can record a decision and is stopped by it afterwards', a
   const checked = await checkProposal({ proposal: 'Copy customer orders to the US region for reporting', context: { cloudId: 'cloud' } }, {});
   assert.equal(checked.decisions[0].key, recorded.recorded.key);
   assert.match(checked.guidance, /^STOP/);
+  await checkProposal({ proposal: 'Paint the meeting room in another colour', context: { cloudId: 'cloud' } }, {});
+  assert.deepEqual((await call('insights')).plans, { total: 2, stopped: 1 });
 });
 
-// Every trip to the database, to Jira or to the graph costs the person waiting. These run the real
-// handlers with a fixed cost per trip and check how many of them have to happen one after another.
-// The cost is well above what a timer can be late by, so lateness never adds up to a whole trip.
-const TRIP = 150;
-async function tripsInARow(run) {
-  latency.ms = TRIP;
-  const started = performance.now();
-  try {
-    await run();
-  } finally {
-    latency.ms = 0;
-  }
-  return Math.floor((performance.now() - started) / TRIP);
-}
-
+// Every trip to the database, to Jira or to the graph costs the person waiting, unless it is made
+// beside another one.
 test('screens wait for as few round trips as possible', async () => {
   calls.length = 0;
-  assert.equal(await tripsInARow(() => call('hub.load')), 1);
-  assert.equal(await tripsInARow(() => call('decisions.get', { id: 1 })), 1);
+  assert.equal(await roundsDuring(() => call('hub.load')), 1);
+  assert.equal(await roundsDuring(() => call('decisions.get', { id: 1 })), 1);
   // The work item, then its parent's parent.
-  assert.equal(await tripsInARow(() => panel(101, 'PAY-2')), 2);
+  assert.equal(await roundsDuring(() => panel(101, 'PAY-2')), 2);
   // Look up, store, sum up the standing of the work item, publish it.
-  assert.equal(await tripsInARow(() => call('issue.check', { issueKey: 'PAY-4', decisionId: 1, verdict: 'complies' })), 4);
+  assert.equal(await roundsDuring(() => call('issue.check', { issueKey: 'PAY-4', decisionId: 1, verdict: 'complies' })), 4);
 });

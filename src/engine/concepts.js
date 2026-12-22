@@ -1,5 +1,3 @@
-import { mentionsOf, patternForAll } from '../util/text.js';
-
 const LAST_DAYS = { january: 31, february: 28, march: 31, april: 30, may: 31, june: 30, july: 31, august: 31, september: 30, october: 31, november: 30, december: 31 };
 const lastDays = Object.entries(LAST_DAYS)
   .flatMap(([month, day]) => [`${day} ${month}`, `${month} ${day}`, `${day} ${month.slice(0, 3)}`, `${month.slice(0, 3)} ${day}`])
@@ -30,7 +28,7 @@ const FAMILIES = {
   'an API query language': 'graphql, hasura, apollo server, apollo federation, appsync, postgraphile, odata, query language, gql',
   'a remote procedure call protocol': 'grpc, protobuf, protocol buffers, apache thrift, trpc, json-rpc, xml-rpc, rpc, twirp',
   'an XML web service': 'soap, wsdl, soap api, xml-rpc',
-  'a region outside the EU': 'us-east, us-west, us-central, us-gov, us-south, ca-central, sa-east, ap-south, ap-southeast, ap-northeast, me-south, af-south, eastus, westus, centralus, us region, us-hosted, us data center, us data centre, us cloud, north virginia, northern virginia, n. virginia, oregon, ohio region, outside the eu, outside europe, hosted in the us, hosted in the united states, servers in the us, american servers, singapore region, mumbai region, sydney region, tokyo region, cross-region, virginia, singapore, sydney, tokyo, mumbai, sao paulo, us bucket, us servers, us account, united states',
+  'a region outside the EU': 'us-east, us-west, us-central, us-gov, us-south, ca-central, sa-east, ap-south, ap-southeast, ap-northeast, me-south, af-south, eastus, westus, centralus, us region, us-hosted, us data center, us data centre, us cloud, north virginia, northern virginia, oregon, ohio region, outside the eu, outside europe, hosted in the us, hosted in the united states, servers in the us, american servers, singapore region, mumbai region, sydney region, tokyo region, cross-region, virginia, singapore, sydney, tokyo, mumbai, sao paulo, us bucket, us servers, us account, united states',
   'a public cloud': 'aws, amazon web services, microsoft azure, azure, google cloud, gcp, digitalocean, heroku, vercel, netlify, amazon s3, s3 bucket, aws lambda, ec2, firebase, supabase, public cloud, cloud hosting, cloud provider, cloud service',
   'an outside online service': 'typeform, google forms, surveymonkey, jotform, microsoft forms, qualtrics, form builder, online form, survey tool, online survey, web survey, online service, hosted service, saas, saas tool, outside service, external service, third-party service, airtable, google sheets, google drive, dropbox, notion, zapier, trello',
   'a cross-platform toolkit': 'flutter, xamarin, ionic, apache cordova, cordova, capacitor, kotlin multiplatform, .net maui, react native, nativescript, cross-platform toolkit',
@@ -81,24 +79,51 @@ const FAMILIES = {
 /** One spelling for "real-time", "Real time" and "real_time". */
 export const canonical = (term) => String(term).toLowerCase().replace(/[\s_-]+/g, ' ').trim();
 
-// A name without its spaces, so that "realtime" and an unusual plural still find their family.
-const squeezed = (term) => canonical(term).replace(/ /g, '');
+const PIECE = /[\p{L}\p{N}+#]+/gu;
+// What may stand between the pieces of one name: "real-time", "node.js", "100% rollout".
+const WITHIN_NAME = /^(?:[\s_-]{1,3}|[./'’]|% )$/;
+
+/** A name without what stands between its pieces, so "Node.js", "node js" and "nodejs" are one. */
+const squeezed = (name) => (name.toLowerCase().match(PIECE) || []).join('');
 
 const familiesByName = new Map();
 const namesByFamily = new Map();
+let mostPieces = 1;
 for (const [family, names] of Object.entries(FAMILIES)) {
   namesByFamily.set(family, names.split(', '));
-  for (const name of names.split(', ')) familiesByName.set(squeezed(name), [...(familiesByName.get(squeezed(name)) || []), family]);
+  for (const name of names.split(', ')) {
+    familiesByName.set(squeezed(name), [...(familiesByName.get(squeezed(name)) || []), family]);
+    mostPieces = Math.max(mostPieces, name.match(PIECE).length);
+  }
 }
 
-const everyName = patternForAll(new Set([...namesByFamily.values()].flat()));
+const lookUp = (key) => familiesByName.get(key) || (key.length > 3 && key.endsWith('s') ? familiesByName.get(key.slice(0, -1)) || familiesByName.get(key.replace(/es$/, '')) : undefined);
 
 export const namesIn = (family) => namesByFamily.get(family) || [];
+export const familiesOf = (term) => lookUp(squeezed(term)) || [];
 
-export function familiesOf(term) {
-  const key = squeezed(term);
-  return familiesByName.get(key) || familiesByName.get(key.replace(/s$/, '')) || familiesByName.get(key.replace(/es$/, '')) || [];
+/**
+ * Every known name in a text, with the families it belongs to: [{ written, start, end, families }].
+ * Reads the text piece by piece and looks names up, longest first. One pattern with every name in
+ * it finds the same, but takes longer to prepare than most pages take to draw.
+ */
+export function conceptsIn(text) {
+  const pieces = [...text.matchAll(PIECE)].map((m) => ({ text: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length }));
+  const found = [];
+  for (let i = 0; i < pieces.length; i += 1) {
+    let key = '';
+    let best = null;
+    for (let j = i; j < pieces.length && j < i + mostPieces; j += 1) {
+      if (j > i && !WITHIN_NAME.test(text.slice(pieces[j - 1].end, pieces[j].start))) break;
+      key += pieces[j].text;
+      const families = lookUp(key);
+      if (families) best = { families, last: j };
+    }
+    if (!best) continue;
+    const { start } = pieces[i];
+    const { end } = pieces[best.last];
+    found.push({ written: text.slice(start, end), start, end, families: best.families });
+    i = best.last;
+  }
+  return found;
 }
-
-/** Every known name in a text, with the families it belongs to: [{ written, start, end, families }]. */
-export const conceptsIn = (text) => mentionsOf(text, everyName).map((mention) => ({ ...mention, families: familiesOf(mention.written) }));

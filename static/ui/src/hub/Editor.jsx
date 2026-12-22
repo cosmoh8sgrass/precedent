@@ -269,7 +269,7 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAs
           // The successor keeps the old scope and guardrails; the reasoning is what has to be new.
           const typed = handedOver?.id === id ? handedOver.form : { title: decision.title, statement: decision.statement };
           handedOver = null;
-          setForm({ ...BLANK, decidedAt: today(), anchors, ...typed, watchTerms: [...new Set([...decision.watchTerms, ...(typed.watchTerms || [])])] });
+          setForm({ ...BLANK, ...typed, decidedAt: today(), anchors, watchTerms: [...new Set([...decision.watchTerms, ...(typed.watchTerms || [])])] });
         }
       } else if (candidateId) {
         const waiting = (list) => list?.candidates.find((c) => c.id === candidateId);

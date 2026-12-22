@@ -39,6 +39,7 @@ export default function Insights({ go }) {
         <Stat value={data.inForce} label="Decisions in force" hint={`${data.totals.decisions} recorded in total`} />
         <Stat value={data.totals.caught} label="Open flags and conflicts" tone={data.totals.caught ? 'warning' : 'plain'} hint="Work that may go against a decision" />
         <Stat value={data.totals.resolved} label="Checked and cleared" tone="success" hint="Confirmed to comply, or acknowledged" />
+        <Stat value={data.plans.total} label="Plans checked by agents" tone={data.plans.stopped ? 'discovery' : 'plain'} hint={data.plans.total ? `${data.plans.stopped} ran into a decision before any work started` : 'Asked by Rovo and coding agents before they start'} />
         <Stat value={data.reviewDue.length} label="Past their review date" tone={data.reviewDue.length ? 'info' : 'plain'} hint="Decisions nobody has looked at lately" />
       </div>
 

@@ -3,6 +3,7 @@ import { askAgent, notify, openInNewTab, searchUrl } from '../api.js';
 import { change, edit, prefetch, useResolver } from '../store.js';
 import { AlsoWatched, AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Skeleton, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, usePeople } from '../ui.jsx';
 import { lineageOf } from '../../../../src/engine/lineage.js';
+import { watchRecord } from '../../../../src/engine/terms.js';
 import ReachMap from './ReachMap.jsx';
 
 const SOURCE_LABEL = {
@@ -100,6 +101,38 @@ function Reach({ decision, reach, standing }) {
   );
 }
 
+/** What the flags so far say about the choice of words. */
+function WatchRecord({ checks, watched, onStop, onAdd }) {
+  const { noisy, missed } = watchRecord(checks);
+  // Names that came in through a family were never typed, so there is nothing to take off the list.
+  return (
+    <>
+      {noisy.filter(({ term }) => watched.includes(term)).map(({ term, cleared }) => (
+        <div className="watch-note" key={term}>
+          “{term}” was flagged {cleared} times and never went against this.{' '}
+          <button type="button" className="text-link" onClick={() => onStop(term)}>
+            Stop watching it
+          </button>
+        </div>
+      ))}
+      {missed.length ? (
+        <div className="watch-note">
+          {missed.slice(0, 3).map((key, index) => (
+            <span key={key}>
+              {index ? ', ' : ''}
+              <IssueLink issueKey={key} />
+            </span>
+          ))}{' '}
+          went against this without a watched word.{' '}
+          <button type="button" className="text-link" onClick={onAdd}>
+            Add a word
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export default function Decision({ hub, id, go, canAsk }) {
   const { data: detail, error } = useResolver('decisions.get', { id });
   const { data: reach } = useResolver('decisions.reach', { id });
@@ -134,6 +167,15 @@ export default function Decision({ hub, id, go, canAsk }) {
         }))
       );
       notify(message);
+    } catch (failure) {
+      notify('Could not update the decision', 'error', failure.message);
+    }
+  }
+
+  async function stopWatching(term) {
+    try {
+      await change('decisions.save', { id, decision: { watchTerms: decision.watchTerms.filter((t) => t !== term) } });
+      notify(`${decision.key} no longer watches for “${term}”`);
     } catch (failure) {
       notify('Could not update the decision', 'error', failure.message);
     }
@@ -379,6 +421,7 @@ export default function Decision({ hub, id, go, canAsk }) {
               <p className="muted">None. Add some so new work that goes against this decision gets flagged.</p>
             )}
             <AlsoWatched decision={decision} />
+            {superseded ? null : <WatchRecord checks={checks} watched={decision.watchTerms} onStop={stopWatching} onAdd={() => go(`/decision/${id}/edit`)} />}
           </section>
 
           <Lineage lineage={lineage} current={decision} go={go} />

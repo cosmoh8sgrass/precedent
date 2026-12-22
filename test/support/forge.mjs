@@ -3,15 +3,35 @@ import { DatabaseSync } from 'node:sqlite';
 
 /**
  * A stand-in for the Forge platform, so the app's own code can be run end to end in a test: a real
- * SQL database for Forge SQL, a map for the key-value store, and a small Jira. Every call takes
- * `latency.ms`, which is what makes it possible to test that work runs side by side.
+ * SQL database for Forge SQL, a map for the key-value store, and a small Jira.
  */
-export const latency = { ms: 0 };
 export const calls = [];
 export const announced = [];
 export const comments = [];
 
-const wait = () => (latency.ms ? new Promise((resolve) => setTimeout(resolve, latency.ms)) : null);
+let waiting = null;
+const wait = () => (waiting ? new Promise((resolve) => waiting.push(resolve)) : null);
+
+/**
+ * Counts how many calls have to happen one after another while `run` works. Calls are held back
+ * until the app has nothing left to do without an answer, then all of them are answered at once:
+ * that is one round. Nothing is timed, so a slow machine counts the same as a fast one.
+ */
+export async function roundsDuring(run) {
+  waiting = [];
+  let rounds = 0;
+  let done = false;
+  const running = run().finally(() => (done = true));
+  while (!done) {
+    for (let quiet = 0; quiet < 20; quiet += 1) await new Promise((resolve) => setImmediate(resolve));
+    if (!waiting.length) continue;
+    rounds += 1;
+    for (const answer of waiting.splice(0)) answer();
+  }
+  waiting = null;
+  await running;
+  return rounds;
+}
 
 const db = new DatabaseSync(':memory:');
 // Forge SQL speaks MySQL. These are the few places where the app's statements differ from SQLite.

@@ -202,7 +202,7 @@ define('inbox.resolve', async ({ id, action, decision }, context) => {
 define('inbox.lookBack', async ({ projectId }) => findPastDecisions(projectId));
 
 define('insights', async () => {
-  const [decisions, checks] = await Promise.all([repo.listDecisions(), repo.recentChecks(500)]);
+  const [decisions, checks, plans] = await Promise.all([repo.listDecisions(), repo.recentChecks(500), repo.planCheckTotals()]);
   const byId = new Map(decisions.map((d) => [d.id, d]));
 
   const standing = standingChecks(checks);
@@ -219,6 +219,7 @@ define('insights', async () => {
 
   return {
     inForce: decisions.filter((d) => d.status === 'accepted').length,
+    plans,
     reviewDue: decisions.filter((d) => d.reviewDue).map((d) => ({ id: d.id, key: d.key, title: d.title, reviewBy: d.reviewBy })),
     // A decision that keeps colliding with new work is either unknown or wrong; both need attention.
     contested: [...contested.entries()]

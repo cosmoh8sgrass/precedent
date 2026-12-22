@@ -189,24 +189,23 @@ export function AnchorChip({ anchor, onRemove }) {
   );
 }
 
-const NAMED = 4;
+const NAMED = 5;
 
 /** The names a decision reacts to without anyone having listed them. */
 export function AlsoWatched({ decision }) {
   const families = alsoWatched(decision);
   if (!families.length) return null;
+  const all = families.flatMap(({ names }) => names);
+  // One of each kind before a second of any, so the examples show how far it reaches.
+  const examples = Array.from({ length: NAMED }, (_, i) => families.map(({ names }) => names[i])).flat().filter(Boolean).slice(0, NAMED);
   return (
-    <ul className="also-watched">
-      {families.map(({ family, like, names }) => (
-        <li key={family} title={names.join(', ')}>
-          <Icon name="sparkle" size={12} />
-          <span>
-            Also anything that is {family} like {like}: {names.slice(0, NAMED).join(', ')}
-            {names.length > NAMED ? ` and ${names.length - NAMED} more` : ''}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <p className="also-watched" title={all.join(', ')}>
+      <Icon name="sparkle" size={12} />
+      <span>
+        Also other names for the same kind of thing: {examples.join(', ')}
+        {all.length > examples.length ? ` and ${all.length - examples.length} more` : ''}.
+      </span>
+    </p>
   );
 }
 

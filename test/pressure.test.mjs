@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { againstDecisionsInForce, pressureByDecision, standingChecks, statusFrom } from '../src/engine/pressure.js';
+import { watchRecord } from '../src/engine/terms.js';
 
 const decisions = [
   { id: 1, status: 'accepted' },
@@ -52,4 +53,16 @@ test('a work item takes the status of its worst standing check', () => {
   // Neither a decision that was replaced nor one nobody has agreed to yet may hold work back.
   assert.deepEqual(on([4, 'conflicts']), { status: 'none', decisions: [] });
   assert.deepEqual(on([3, 'conflicts']), { status: 'review', decisions: ['PRC-3'] });
+});
+
+test('words that only ever raised false alarms are told apart from ones that caught something', () => {
+  const check = (issueId, verdict, matchedTerms = []) => ({ decisionId: 1, issueId, issueKey: `A-${issueId}`, verdict, matchedTerms });
+  const checks = [
+    ...[1, 2, 3].flatMap((id) => [check(id, 'complies'), check(id, 'flagged', ['drawer'])]),
+    ...[4, 5, 6].flatMap((id) => [check(id, 'dismissed'), check(id, 'flagged', ['hamburger'])]),
+    check(7, 'conflicts'),
+    check(7, 'flagged', ['hamburger']),
+    check(8, 'conflicts'),
+  ];
+  assert.deepEqual(watchRecord(checks), { noisy: [{ term: 'drawer', cleared: 3, conflicts: 0 }], missed: ['A-8'] });
 });

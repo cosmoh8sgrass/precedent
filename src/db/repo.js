@@ -502,3 +502,15 @@ export async function deleteCandidatesForIssues(issueIds) {
   if (!ids.length) return;
   await query(`DELETE FROM candidates WHERE issue_id IN (${placeholders(ids)})`, ids);
 }
+
+/**
+ * Remembers that an agent asked before it started, and which decisions the plan ran into. The plan
+ * itself is not kept: it can say more than the people who read these numbers should see.
+ */
+export const logPlanCheck = (caller, stoppedBy) => query('INSERT INTO plan_checks (caller, stopped_by, created_at) VALUES (?, ?, ?)', [caller, stoppedBy.length ? stoppedBy.join(',') : null, now()]);
+
+/** How often agents asked before starting, and how often a decision stood in the way. */
+export async function planCheckTotals() {
+  const [row] = await query('SELECT COUNT(*) AS total, COUNT(stopped_by) AS stopped FROM plan_checks');
+  return { total: Number(row?.total) || 0, stopped: Number(row?.stopped) || 0 };
+}
