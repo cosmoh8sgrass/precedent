@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { alsoWatched } from '../../../src/engine/watch.js';
 import { call, issueUrl, openInNewTab } from './api.js';
 import { peek, put } from './store.js';
 
@@ -185,6 +186,27 @@ export function AnchorChip({ anchor, onRemove }) {
         </button>
       ) : null}
     </span>
+  );
+}
+
+const NAMED = 4;
+
+/** The names a decision reacts to without anyone having listed them. */
+export function AlsoWatched({ decision }) {
+  const families = alsoWatched(decision);
+  if (!families.length) return null;
+  return (
+    <ul className="also-watched">
+      {families.map(({ family, like, names }) => (
+        <li key={family} title={names.join(', ')}>
+          <Icon name="sparkle" size={12} />
+          <span>
+            Also anything that is {family} like {like}: {names.slice(0, NAMED).join(', ')}
+            {names.length > NAMED ? ` and ${names.length - NAMED} more` : ''}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

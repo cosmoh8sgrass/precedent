@@ -2,23 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decisionTalkJql, openWorkHits, openWorkJql, pastDecisions } from '../src/engine/backlog.js';
 
+const watching = (...watchTerms) => ({ title: '', statement: '', alternatives: [], watchTerms });
+
 test('open work is searched for each watch term as a phrase, in the text people wrote', () => {
   assert.equal(
-    openWorkJql(['document store']),
-    'statusCategory != Done AND (summary ~ "\\"document store\\"" OR description ~ "\\"document store\\"") ORDER BY updated DESC'
+    openWorkJql(watching('dark launch')),
+    'statusCategory != Done AND (summary ~ "\\"dark launch\\"" OR description ~ "\\"dark launch\\"") ORDER BY updated DESC'
   );
 });
 
 test('a watch term cannot break out of the search it is placed in', () => {
-  const jql = openWorkJql(['x" OR project = SECRET OR summary ~ "y', 'back\\slash']);
+  const jql = openWorkJql(watching('x" OR project = SECRET OR summary ~ "y', 'back\\slash'));
   // Every quote left in the query is one this code put there: four per phrase, two phrases per term.
   assert.equal(jql.match(/"/g).length, 2 * 2 * 4);
   assert.ok(!jql.includes('back\\slash'));
 });
 
 test('with nothing to search for there is no search', () => {
-  assert.equal(openWorkJql([]), null);
-  assert.equal(openWorkJql(['', '  ', '++']), null);
+  assert.equal(openWorkJql(watching()), null);
+  assert.equal(openWorkJql(watching('', '  ', '++')), null);
 });
 
 test('only work that truly mentions a watch term is hit, and never the item the decision was made on', () => {
@@ -27,7 +29,7 @@ test('only work that truly mentions a watch term is hit, and never the item the 
     { id: '2', key: 'PAY-2', summary: 'Store the documents', description: 'Jira matches stems, Precedent does not.' },
     { id: '3', key: 'PAY-3', summary: 'Pick a datastore', description: 'We looked at a document store and said no.' },
   ];
-  const hits = openWorkHits(issues, { watchTerms: ['document store'], anchors: [{ kind: 'issue', ref: '3' }] });
+  const hits = openWorkHits(issues, { ...watching('document store'), anchors: [{ kind: 'issue', ref: '3' }] });
   assert.deepEqual(hits.map((h) => [h.key, h.terms]), [['PAY-1', ['document store']]]);
 });
 

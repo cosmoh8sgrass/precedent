@@ -743,6 +743,24 @@ button {
   text-align: left;
 }
 
+.also-watched {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--pc-subtlest);
+  font-size: 12px;
+}
+
+.also-watched li {
+  display: flex;
+  gap: 6px;
+}
+
+.also-watched .icon {
+  margin-top: 2px;
+  color: var(--pc-discovery);
+}
+
 /* ---- decision log --------------------------------------------------------------------------- */
 
 .toolbar {

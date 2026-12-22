@@ -3,6 +3,7 @@ import { ancestorsAbove, workContext } from '../graph/twg.js';
 import { deleteFlags, insertFlags, latestChecksForIssue, listDecisions, logEvents } from '../db/repo.js';
 import { assess } from './assess.js';
 import { ACTIVE_STATUSES } from './pressure.js';
+import { describeTerms } from './watch.js';
 
 const asRelative = ({ id, key, summary }) => ({ id: String(id), key, summary });
 
@@ -115,7 +116,7 @@ export async function evaluateIssue({ issueIdOrKey, issueId = null, cloudId, asU
   return { issue, context, ...assess({ issue, active, viaByDecision, checks }) };
 }
 
-export const mentions = (terms) => `Mentions ${terms.map((t) => `"${t}"`).join(', ')}, which this decision watches for.`;
+export const mentions = (decision, terms) => `Mentions ${describeTerms(decision, terms).join(', ')}, which this decision watches for.`;
 
 /**
  * Records a "flagged" check for every watch-term hit that has not been looked at yet.
@@ -128,7 +129,7 @@ export async function persistFlags(evaluation, actor = null) {
   const raised = await Promise.all(
     unseen.map((item) =>
       insertFlags([
-        { decisionId: item.decision.id, issueId: issue.id, issueKey: issue.key, issueSummary: issue.summary, explanation: mentions(item.signal), matchedTerms: item.signal, actor },
+        { decisionId: item.decision.id, issueId: issue.id, issueKey: issue.key, issueSummary: issue.summary, explanation: mentions(item.decision, item.signal), matchedTerms: item.signal, actor },
       ])
     )
   );

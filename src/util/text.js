@@ -82,28 +82,51 @@ export function rank(queryText, docs, { k1 = 1.4, b = 0.75 } = {}) {
   return results.sort((x, y) => y.score - x.score);
 }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Finds which watch terms appear in a text as whole words or phrases.
+ * A pattern for one term, as a whole word or phrase, in any case.
  * \b is not used because terms such as "c++" or "node.js" end in non-word characters.
- * A term also matches its plural. "es" is only tried after the endings that take it, so that
- * "go" does not match "goes" and "us" does not match "uses".
+ * "real-time", "real time" and "realtime" are the same term. A term also matches its plural. "es"
+ * is only tried after the endings that take it, so that "go" does not match "goes" and "us" does
+ * not match "uses".
  */
-export function findWatchTerms(text, terms) {
-  if (!text || !terms?.length) return [];
-  const hits = [];
-  for (const raw of terms) {
-    const term = String(raw || '').trim();
-    if (term.length < 2) continue;
-    const lower = term.toLowerCase();
-    const plural = !/[a-z]$/.test(lower) ? '' : lower.length > 2 && /(s|x|z|ch|sh)$/.test(lower) ? '(?:es)?' : 's?';
-    const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(lower)}${plural}(?![a-z0-9])`, 'i');
-    if (pattern.test(text)) hits.push(term);
+function patternFor(term, between = '[\\s_-]{0,3}') {
+  const lower = term.toLowerCase();
+  const plural = !/[a-z]$/.test(lower) ? '' : lower.length > 2 && /(s|x|z|ch|sh)$/.test(lower) ? '(?:es)?' : 's?';
+  return lower.split(/[\s_-]+/).filter(Boolean).map(escapeRegExp).join(between) + plural;
+}
+
+// People do not write a phrase the way it was typed into a list: "skip sign-off" becomes "skipping
+// the final sign-off". Up to two words may come in between, and the first word may be inflected.
+const NEARBY = "(?:[\\s_-]{0,3}|(?:\\s+[\\w'’-]+){1,2}\\s+)";
+
+function patternForPhrase(term) {
+  const [first, ...rest] = term.toLowerCase().split(/[\s_-]+/).filter(Boolean);
+  if (!rest.length || !/^[a-z]{4,}$/.test(first)) return patternFor(term, rest.length ? NEARBY : undefined);
+  const base = first.replace(/e$/, '');
+  return `${base}(?:e?s|e?d|e|${base.at(-1)}?(?:ed|ing))?${NEARBY}${patternFor(rest.join(' '), NEARBY)}`;
+}
+
+const wholeWord = (pattern) => new RegExp(`(?<![a-z0-9])(?:${pattern})(?![a-z0-9])`, 'gi');
+
+/** One pattern for a fixed list of terms, longest first, so "mongodb atlas" is not cut down to "mongodb". */
+export const patternForAll = (terms) => wholeWord([...terms].sort((x, y) => y.length - x.length).map((term) => patternFor(term)).join('|'));
+
+/** Every place a pattern matches: [{ written, start, end }]. */
+export const mentionsOf = (text, pattern) => [...text.matchAll(pattern)].map((m) => ({ written: m[0], start: m.index, end: m.index + m[0].length }));
+
+const patterns = new Map();
+
+/** Every place one term is mentioned in a text. */
+export function findTerm(text, raw) {
+  const term = String(raw || '').trim();
+  if (!text || term.length < 2) return [];
+  if (!patterns.has(term)) {
+    if (patterns.size > 5000) patterns.clear();
+    patterns.set(term, wholeWord(patternForPhrase(term)));
   }
-  return hits;
+  return mentionsOf(text, patterns.get(term));
 }
 
 /** Flattens Atlassian Document Format into plain text. Also accepts plain strings. */

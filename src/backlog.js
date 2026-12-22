@@ -2,6 +2,7 @@ import * as repo from './db/repo.js';
 import { mentions } from './engine/applicability.js';
 import { decisionTalkJql, openWorkHits, openWorkJql, pastDecisions } from './engine/backlog.js';
 import { ACTIVE_STATUSES, standingChecks } from './engine/pressure.js';
+import { stillWatches } from './engine/watch.js';
 import { getProject, needsConsent, searchDiscussions, searchIssues } from './jira.js';
 import { getSite, issueUrl } from './site.js';
 import { publishStatus } from './status.js';
@@ -19,11 +20,11 @@ const DISCUSSIONS_MAX = 100;
 const FOUND_MAX = 200;
 
 /** Open work the current person can see that mentions one of a decision's watch terms. */
-export async function openWorkMentioning({ watchTerms, anchors }) {
-  const jql = openWorkJql(watchTerms);
+export async function openWorkMentioning(decision) {
+  const jql = openWorkJql(decision);
   if (!jql) return [];
   const issues = await searchIssues(jql, { asUser: true, max: OPEN_WORK_MAX, fields: 'summary,description,status,issuetype,project' });
-  return openWorkHits(issues, { watchTerms, anchors }).map(({ description, ...issue }) => issue);
+  return openWorkHits(issues, decision).map(({ description, ...issue }) => issue);
 }
 
 /**
@@ -36,7 +37,7 @@ export async function flagOpenWork(decision, actor) {
   const [checks, found] = await Promise.all([repo.checksForDecision(decision.id, 1000), inForce ? openWorkMentioning(decision) : []]);
   const standing = standingChecks(checks);
   // A flag raised for a word the decision no longer watches for has nothing behind it.
-  const outdated = standing.filter((check) => check.verdict === 'flagged' && !check.matchedTerms.some((term) => decision.watchTerms.includes(term)));
+  const outdated = standing.filter((check) => check.verdict === 'flagged' && !check.matchedTerms.some((term) => stillWatches(decision, term)));
   const known = new Set(standing.filter((check) => !outdated.includes(check)).map((check) => String(check.issueId)));
   const fresh = found.filter((issue) => !known.has(issue.id));
 
@@ -48,7 +49,7 @@ export async function flagOpenWork(decision, actor) {
       issueId: issue.id,
       issueKey: issue.key,
       issueSummary: issue.summary,
-      explanation: mentions(issue.terms),
+      explanation: mentions(decision, issue.terms),
       matchedTerms: issue.terms,
       actor: null,
     }))

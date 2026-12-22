@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ACTIVE_STATUSES } from '../../../../src/engine/pressure.js';
+import { relatedDecisions } from '../../../../src/engine/related.js';
+import { alsoWatched } from '../../../../src/engine/watch.js';
 import { askAgent, call, notify } from '../api.js';
 import { change, peek, read, useResolver } from '../store.js';
-import { AnchorChip, Banner, Button, Icon, IssueLink, Skeleton, Term } from '../ui.jsx';
+import { AlsoWatched, AnchorChip, Banner, Button, Icon, IssueLink, Skeleton, Term } from '../ui.jsx';
 
 const EVERYONE = { kind: 'global', ref: '*', label: 'Everyone' };
 const BLANK = { title: '', statement: '', rationale: '', alternatives: [], consequences: '', watchTerms: [], anchors: [EVERYONE], status: 'accepted', reviewBy: '', decidedAt: '' };
@@ -136,16 +139,17 @@ function ScopePicker({ anchors, onChange, draft, setDraft }) {
 const PREVIEW_ROWS = 5;
 
 /** What the decision would run into in the backlog, looked up while its watch terms are being chosen. */
-function OpenWork({ watchTerms, anchors, onSave }) {
+function OpenWork({ draft, onSave }) {
   const [state, setState] = useState({ issues: null, failed: false });
-  const signature = JSON.stringify([watchTerms, anchors.filter((a) => a.kind === 'issue').map((a) => a.ref)]);
+  const watches = draft.watchTerms.length > 0 || alsoWatched(draft).length > 0;
+  const signature = JSON.stringify([draft.watchTerms, draft.alternatives, draft.anchors.filter((a) => a.kind === 'issue').map((a) => a.ref)]);
 
   useEffect(() => {
-    if (!watchTerms.length) return undefined;
+    if (!watches) return undefined;
     let alive = true;
     setState({ issues: null, failed: false });
     const timer = setTimeout(() => {
-      call('openWork.preview', { watchTerms, anchors }).then(
+      call('openWork.preview', { decision: draft }).then(
         ({ issues }) => alive && setState({ issues, failed: false }),
         () => alive && setState({ issues: null, failed: true })
       );
@@ -154,11 +158,11 @@ function OpenWork({ watchTerms, anchors, onSave }) {
       alive = false;
       clearTimeout(timer);
     };
-    // The signature stands for both inputs; the arrays themselves are new on every keystroke.
+    // The signature stands for what decides the answer; the draft itself is new on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
 
-  if (!watchTerms.length || state.failed) return null;
+  if (!watches || state.failed) return null;
   if (!state.issues) {
     return (
       <div className="open-work" role="status">
@@ -216,6 +220,30 @@ function Field({ label, hint, required, children }) {
   );
 }
 
+// What was typed for a new decision that turned out to replace an older one.
+let handedOver = null;
+
+const HOW = { contradicts: 'may say the opposite', overlaps: 'covers the same subject' };
+
+/** Said while the decision is being written, when changing course is still free. */
+function Related({ related, onReplace }) {
+  return related.map(({ decision, kind }) => (
+    <Banner
+      key={decision.id}
+      tone={kind === 'contradicts' ? 'warning' : 'info'}
+      icon={kind === 'contradicts' ? 'conflict' : 'lineage'}
+      title={`${decision.key} ${HOW[kind]}: ${decision.title}`}
+      action={
+        <Button icon="swap" onClick={() => onReplace(decision)}>
+          Replace it instead
+        </Button>
+      }
+    >
+      {decision.statement}
+    </Banner>
+  ));
+}
+
 export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAsk }) {
   const [form, setForm] = useState(BLANK);
   const [origin, setOrigin] = useState(null);
@@ -239,7 +267,9 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAs
           setForm({ ...BLANK, ...decision, anchors, reviewBy: dateOnly(decision.reviewBy), decidedAt: dateOnly(decision.decidedAt) });
         } else {
           // The successor keeps the old scope and guardrails; the reasoning is what has to be new.
-          setForm({ ...BLANK, decidedAt: today(), title: decision.title, statement: decision.statement, watchTerms: decision.watchTerms, anchors });
+          const typed = handedOver?.id === id ? handedOver.form : { title: decision.title, statement: decision.statement };
+          handedOver = null;
+          setForm({ ...BLANK, decidedAt: today(), anchors, ...typed, watchTerms: [...new Set([...decision.watchTerms, ...(typed.watchTerms || [])])] });
         }
       } else if (candidateId) {
         const waiting = (list) => list?.candidates.find((c) => c.id === candidateId);
@@ -321,6 +351,16 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAs
     }
   }
 
+  const draft = useMemo(() => ({ ...form, id: mode === 'new' ? null : id, tags: [] }), [form, mode, id]);
+  const current = useMemo(() => hub.list.decisions.filter((d) => ACTIVE_STATUSES.includes(d.status)), [hub.list]);
+  const related = useMemo(() => (mode === 'new' && form.title.trim().length > 7 ? relatedDecisions(draft, current) : []), [mode, form.title, draft, current]);
+
+  /** The older decision is replaced by this one instead, with everything typed so far. */
+  function replaceInstead(older) {
+    handedOver = { id: older.id, form };
+    go(`/decision/${older.id}/supersede`);
+  }
+
   if (loading) return <Skeleton rows={6} className="skeleton-cards" />;
 
   const heading = mode === 'edit' ? `Edit ${origin?.key || 'decision'}` : mode === 'supersede' ? `Supersede ${origin?.key || 'decision'}` : 'Record a decision';
@@ -356,6 +396,8 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAs
           {error}
         </Banner>
       ) : null}
+
+      <Related related={related} onReplace={replaceInstead} />
 
       <div className="editor-grid">
         <div className="editor-main">
@@ -404,8 +446,9 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAs
             </span>
             <span className="field-hint">Words that mean someone may be about to go against this. Work that mentions one is flagged the moment it is created.</span>
             <TermInput terms={form.watchTerms} onChange={(watchTerms) => set({ watchTerms })} />
-            {form.watchTerms.length === 0 ? <span className="field-hint">Without watch terms, this decision is shown on work but never raises a flag.</span> : null}
-            <OpenWork watchTerms={form.watchTerms} anchors={form.anchors} onSave={hub.session.settings.autoFlag && form.status !== 'retired'} />
+            {form.watchTerms.length || alsoWatched(draft).length ? null : <span className="field-hint">Without watch terms, this decision is shown on work but never raises a flag.</span>}
+            <AlsoWatched decision={draft} />
+            <OpenWork draft={draft} onSave={hub.session.settings.autoFlag && form.status !== 'retired'} />
           </div>
 
           {mode !== 'supersede' ? (

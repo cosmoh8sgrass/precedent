@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adfToText, findWatchTerms, rank, tokenize } from '../src/util/text.js';
+import { adfToText, findTerm, rank, tokenize } from '../src/util/text.js';
+
+const findWatchTerms = (text, terms) => terms.filter((term) => findTerm(text, term).length);
 
 test('watch terms match whole words and phrases, in any case', () => {
   const text = 'Break checkout into a Multi-Step wizard and stream events to the us-east warehouse.';

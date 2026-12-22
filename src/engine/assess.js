@@ -1,4 +1,5 @@
-import { findWatchTerms, rank } from '../util/text.js';
+import { rank } from '../util/text.js';
+import { readText, signalOf } from './watch.js';
 
 // Lower number = stronger claim on the work item. Used to order "why this applies" paths.
 const VIA_ORDER = { direct: 0, parent: 1, blocker: 2, goal: 3, linked: 4, component: 5, label: 6, project: 7, global: 8, watch: 9, similar: 10, checked: 11 };
@@ -27,11 +28,14 @@ const STATE_ORDER = { conflict: 0, flagged: 1, applies: 2, acknowledged: 3, clea
  * issue: { summary, description }. viaByDecision: Map of decision id to the relationships that
  * anchor it to the item. checks: latest check per decision id.
  *
+ * signal holds the mentions that may go against a decision, leaving the ones that move away from
+ * what it rules out and so raise nothing.
+ *
  * staleFlags lists the decisions whose automatic flag no longer has a watch term behind it,
  * because the work item was edited since.
  */
 export function assess({ issue, active, viaByDecision, checks }) {
-  const issueText = `${issue.summary}\n${issue.description}`;
+  const reading = readText(issue.summary, issue.description);
   const unanchored = active.filter((d) => !viaByDecision.has(d.id));
   const similarity = new Map(
     rank(
@@ -44,7 +48,7 @@ export function assess({ issue, active, viaByDecision, checks }) {
   const staleFlags = [];
   let suggestions = 0;
   for (const decision of active) {
-    const signal = findWatchTerms(issueText, decision.watchTerms);
+    const { terms: signal, leaving } = signalOf(decision, reading);
     const via = [...(viaByDecision.get(decision.id) || [])];
     const anchored = via.length > 0;
     const check = checks[decision.id] || null;
@@ -68,7 +72,7 @@ export function assess({ issue, active, viaByDecision, checks }) {
     via.sort((a, b) => VIA_ORDER[a.kind] - VIA_ORDER[b.kind]);
     const state = stateFor(check, signal, anchored);
     if (state === 'hidden') continue;
-    items.push({ decision, via, signal, check, state, anchored });
+    items.push({ decision, via, signal, leaving, check, state, anchored });
   }
 
   items.sort(

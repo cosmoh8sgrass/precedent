@@ -3,6 +3,7 @@ import { ensureSchema } from './db/schema.js';
 import { clearStaleFlags, evaluateIssue, persistFlags } from './engine/applicability.js';
 import { detectDecision, suggestTitle } from './engine/detect.js';
 import { updateMatters } from './engine/events.js';
+import { describeTerms } from './engine/watch.js';
 import { addComment, doc, getIssue, link, paragraph, panel, strong, text } from './jira.js';
 import { syncAll } from './graph/connector.js';
 import { adfToText } from './util/text.js';
@@ -20,7 +21,7 @@ function flagComment(fresh, site) {
     const url = decisionUrl(site, item.decision.id);
     return paragraph(
       url ? link(`${item.decision.key}: ${item.decision.title}`, url) : strong(`${item.decision.key}: ${item.decision.title}`),
-      text(` — this work item mentions ${item.signal.map((t) => `"${t}"`).join(', ')}.`)
+      text(` — this work item mentions ${describeTerms(item.decision, item.signal).join(', ')}.`)
     );
   });
   return doc(

@@ -138,9 +138,9 @@ define('decisions.supersede', async ({ id, decision }, context) => {
 });
 
 // What a decision would run into, asked while it is still being written.
-define('openWork.preview', async ({ watchTerms, anchors }) => {
-  const draft = normalizeDecision({ watchTerms: watchTerms || [], anchors: anchors || [] }, { partial: true });
-  return { issues: await openWorkMentioning(draft) };
+define('openWork.preview', async ({ decision }) => {
+  const draft = normalizeDecision(decision || {}, { partial: true });
+  return { issues: await openWorkMentioning({ title: '', statement: '', alternatives: [], watchTerms: [], ...draft }) };
 });
 
 define('openWork.check', async ({ id }, context) => {

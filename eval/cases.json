@@ -1,0 +1,1960 @@
+{
+  "teams": [
+    {
+      "name": "Ledgerline (payments backend)",
+      "decisions": [
+        {
+          "id": "A1",
+          "title": "PostgreSQL is the only primary datastore",
+          "statement": "All ledger, payment and merchant state lives in PostgreSQL. No service may keep its primary data in a document store or key-value store. Caches are fine as long as they can be rebuilt from Postgres.",
+          "rationale": "We need transactions across accounts and one place for auditors to look. The 2023 reconciliation incident came from state split over two stores.",
+          "alternatives": [
+            {
+              "option": "MongoDB",
+              "reason": "No enforced constraints between accounts and postings"
+            },
+            {
+              "option": "DynamoDB",
+              "reason": "Cheap at scale but ad-hoc audit queries are painful"
+            }
+          ],
+          "watchTerms": [
+            "mongodb",
+            "nosql",
+            "document store"
+          ]
+        },
+        {
+          "id": "A2",
+          "title": "Customer and cardholder data stays in EU regions",
+          "statement": "Customer data is stored and processed only in eu-west-1 and eu-central-1. This covers backups, logs and analytics copies as well as the live database.",
+          "rationale": "Contracts with our three largest merchants promise EU-only processing.",
+          "alternatives": [
+            {
+              "option": "Failover in us-east-1",
+              "reason": "Breaks the EU-only clause"
+            },
+            {
+              "option": "Global replication",
+              "reason": "Same problem, and more expensive"
+            }
+          ],
+          "watchTerms": [
+            "us-east",
+            "outside the eu",
+            "us region"
+          ]
+        },
+        {
+          "id": "A3",
+          "title": "Card numbers never reach our servers",
+          "statement": "Card details are collected only through the payment provider's hosted fields. The full card number and CVV must never pass through or be stored in our API, logs, back office or database.",
+          "rationale": "Keeps us on the short PCI questionnaire. A full audit would cost us about four months a year.",
+          "alternatives": [
+            {
+              "option": "Our own card form",
+              "reason": "Puts the whole API in PCI scope"
+            },
+            {
+              "option": "Self-hosted card vault",
+              "reason": "Needs a dedicated security team"
+            }
+          ],
+          "watchTerms": [
+            "card number",
+            "pan",
+            "cvv",
+            "raw card"
+          ]
+        },
+        {
+          "id": "A4",
+          "title": "Public merchant API is REST with JSON",
+          "statement": "The API we offer to merchants is REST over HTTPS with JSON bodies and the version in the URL. We do not publish any other protocol or query language. Internal services can choose their own.",
+          "rationale": "Most merchants integrate with a plugin or a junior developer. One style means one set of docs, SDKs and support answers.",
+          "alternatives": [
+            {
+              "option": "GraphQL",
+              "reason": "Hard to rate limit and cache, few merchants asked"
+            },
+            {
+              "option": "gRPC",
+              "reason": "Poor support in PHP shops"
+            }
+          ],
+          "watchTerms": [
+            "graphql",
+            "grpc"
+          ]
+        },
+        {
+          "id": "A5",
+          "title": "Production deploys Monday to Thursday only",
+          "statement": "Production deploys happen Monday to Thursday between 09:00 and 16:00 CET. Nothing goes out on Fridays, at weekends or on the last working day of a month. The only exception is a hotfix for a sev-1.",
+          "rationale": "Two settlement outages in 2024 started with a late Friday release and nobody around to roll it back.",
+          "alternatives": [
+            {
+              "option": "Deploy any time behind feature flags",
+              "reason": "Flags did not cover migrations"
+            }
+          ],
+          "watchTerms": [
+            "friday",
+            "weekend",
+            "month end"
+          ]
+        },
+        {
+          "id": "A6",
+          "title": "Money is stored as integer minor units",
+          "statement": "Every amount is an integer in the currency's minor unit plus an ISO currency code, in the database, in events and in API payloads. Floating point is never used for money.",
+          "rationale": "Float sums drifted by a few cents a day and finance had to correct them by hand.",
+          "alternatives": [
+            {
+              "option": "Floats rounded for display",
+              "reason": "Drift builds up in totals"
+            },
+            {
+              "option": "Decimal strings",
+              "reason": "Every client parses them differently"
+            }
+          ],
+          "watchTerms": [
+            "float",
+            "double",
+            "decimal amount"
+          ]
+        }
+      ],
+      "items": [
+        {
+          "id": "A-001",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Block Friday deploys in the pipeline",
+          "description": "People still forget the release calendar. Make the production step fail on Fridays, weekends and the last working day of the month, with a link to the rule.",
+          "against": null,
+          "note": "Close to A5: enforces the release window"
+        },
+        {
+          "id": "A-002",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Turn on Argo CD auto-sync for production",
+          "description": "We waste time waiting for someone to press the button. Enable auto-sync so each merge to main goes live within minutes, whatever the day or hour.",
+          "against": "A5",
+          "note": "Argo CD would deploy to production outside the allowed days and hours"
+        },
+        {
+          "id": "A-003",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Let phone agents type payment details into back office",
+          "description": "Telephone orders are done on paper today. Add a form in the back office where the agent enters what the customer reads out from the front and back of their Visa or Mastercard, then our server passes it on to the acquirer.",
+          "against": "A3",
+          "note": "Card details would go through our own back office and server"
+        },
+        {
+          "id": "A-004",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Decide rounding of percentage fees to whole cents",
+          "description": "A 1.4% fee on 3.33 EUR gives a fraction of a cent. Round half up to the nearest cent before the integer is saved, and add tests for JPY and KWD.",
+          "against": null,
+          "note": "Close to A6: the saved amount is still an integer minor unit"
+        },
+        {
+          "id": "A-005",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Python signature example in webhook docs is wrong",
+          "description": "The sample compares hex to bytes so it never matches. Two merchants opened tickets about it.",
+          "against": null,
+          "note": "Docs bug"
+        },
+        {
+          "id": "A-006",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Stand up HashiCorp Vault to hold saved cards",
+          "description": "We want to switch acquirers without asking shoppers to re-enter anything. Accept the 16 digits on our side, encrypt with Vault transit and store the ciphertext in our own db.",
+          "against": "A3",
+          "note": "A self-hosted vault means full card numbers pass through and stay on our servers"
+        },
+        {
+          "id": "A-007",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Write FAQ entry on why we do not offer GraphQL",
+          "description": "Sales gets asked about GraphQL about once a month. Add a short answer to the developer FAQ that explains why it is REST only and points to the bulk endpoints.",
+          "against": null,
+          "note": "Close to A4: documents the decision"
+        },
+        {
+          "id": "A-008",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Dashboard shows wrong time zone for Lisbon merchants",
+          "description": "Times are one hour ahead for merchants in Portugal. Looks like we use CET for everybody instead of the merchant setting.",
+          "against": null,
+          "note": "Display bug"
+        },
+        {
+          "id": "A-009",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Rename \"Disputes\" tab to \"Chargebacks\" in dashboard",
+          "description": "Merchants search for the word chargeback. Only the label changes, URLs stay as they are.",
+          "against": null,
+          "note": "Label change"
+        },
+        {
+          "id": "A-010",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Give new starter access to Grafana",
+          "description": "Priyanka starts on Monday in the risk team. Viewer role is enough.",
+          "against": null,
+          "note": "Access request"
+        },
+        {
+          "id": "A-011",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Set up Cassandra cluster for settlement history",
+          "description": "Settlement history is 400 GB and growing. Stand up a 3 node Cassandra cluster, write new settlements only there and read from it in the reports service.",
+          "against": "A1",
+          "note": "Cassandra would become the primary store for settlements"
+        },
+        {
+          "id": "A-012",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Webhook retry test fails about one in ten runs",
+          "description": "test_retry_backoff depends on the real clock. Use a fake clock so it stops failing at random.",
+          "against": null,
+          "note": "Flaky test"
+        },
+        {
+          "id": "A-013",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Log raw card number when an authorisation fails",
+          "description": "We cannot debug issuer declines without knowing what was typed. Write the raw card number and expiry to the failure log, keep for 14 days.",
+          "against": "A3",
+          "note": "Full card numbers would be stored in our logs"
+        },
+        {
+          "id": "A-014",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Keep each dispute case as a file in the bucket",
+          "description": "Disputes load way faster if every case is one JSON file. Make the bucket the source of truth for case status and get rid of the disputes tables.",
+          "against": "A1",
+          "note": "Primary dispute state would leave Postgres for object storage"
+        },
+        {
+          "id": "A-015",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Upgrade build runners to Node 22",
+          "description": "Node 20 goes out of support. Update the runner image and fix whatever breaks.",
+          "against": null,
+          "note": "Tooling upgrade"
+        },
+        {
+          "id": "A-016",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Delete leftover test bucket in us-east-1",
+          "description": "Found an old bucket in us-east-1 from the 2022 proof of concept. It only has fake data. Empty it, delete it and block new buckets in any US region with a policy.",
+          "against": null,
+          "note": "Close to A2: cleans up and blocks US regions"
+        },
+        {
+          "id": "A-017",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Send payment service logs to Datadog US1",
+          "description": "Support wants searchable logs. Point the log forwarder at our Datadog US1 account, all fields including customer email and billing address. 30 day retention is enough.",
+          "against": "A2",
+          "note": "Datadog US1 is hosted in the US and the logs hold customer data"
+        },
+        {
+          "id": "A-018",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Accept payments over a persistent binary socket for large merchants",
+          "description": "Two enterprise merchants say calling our URLs one by one is too slow. Let them keep a long-lived socket open and send payments in a compact binary format. Publish the format spec so others can use it too.",
+          "against": "A4",
+          "note": "Would publish a non-REST, non-JSON protocol to merchants"
+        },
+        {
+          "id": "A-019",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Cache exchange rates in Redis",
+          "description": "Rates are read on every payment and change once an hour. Put them in Redis with a 1h expiry. Postgres stays the master copy and the cache is refilled from it after a restart.",
+          "against": null,
+          "note": "Close to A1: the decision allows caches that can be rebuilt"
+        },
+        {
+          "id": "A-020",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Store converted FX amounts as float",
+          "description": "the rates service needs more precision than we have now. change converted_amount to float so we stop losing the digits after the second place",
+          "against": "A6",
+          "note": "Money stored as floating point"
+        },
+        {
+          "id": "A-021",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Publish a GraphQL endpoint for merchants",
+          "description": "Merchants with big dashboards make 12 calls to build one page. Offer a GraphQL endpoint next to v2 and document it on the developer portal.",
+          "against": "A4",
+          "note": "Adds a second public query language"
+        },
+        {
+          "id": "A-022",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Retire the last MongoDB instance",
+          "description": "The old notifications service still has its own MongoDB. Move the 3 collections into Postgres tables and shut the instance down.",
+          "against": null,
+          "note": "Close to A1: removes the ruled-out store"
+        },
+        {
+          "id": "A-023",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Convert old float columns to integer cents",
+          "description": "invoice_lines still has two float columns from before the rule. Backfill to bigint cents, compare totals for 2025, then remove the old columns.",
+          "against": null,
+          "note": "Close to A6: migrates away from float"
+        },
+        {
+          "id": "A-024",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Renew TLS certificate for staging",
+          "description": "expires on the 14th, please automate it this time",
+          "against": null,
+          "note": "Staging maintenance"
+        },
+        {
+          "id": "A-025",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Roll out new refund engine on Friday afternoon",
+          "description": "Everything is tested on staging. Plan is to release to production Friday 15:00 when merchant traffic drops, Tom will keep an eye on it.",
+          "against": "A5",
+          "note": "Production deploy on a Friday"
+        },
+        {
+          "id": "A-026",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Typo in merchant welcome email",
+          "description": "It says \"Welcome abroad\" in the second line.",
+          "against": null,
+          "note": "Copy fix"
+        },
+        {
+          "id": "A-027",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Accept amounts like 19.99 as a JS Number in SDK",
+          "description": "Developers using the Node SDK trip over the amount field. Let them pass 19.99 as a plain JavaScript Number and send it to the API unchanged.",
+          "against": "A6",
+          "note": "JS Numbers are floating point and the amount would not be in minor units"
+        },
+        {
+          "id": "A-028",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Give the Singapore support desk a local customer copy",
+          "description": "Lookups from Singapore take 4 seconds. Dump the customers table every night onto the server in their office so agents can search there.",
+          "against": "A2",
+          "note": "Customer data would be stored in Singapore"
+        },
+        {
+          "id": "A-029",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Switch settlement job to new version on 31 March",
+          "description": "Cut production over to the new settlement job on Tuesday 31 March so that April starts clean. Old job gets switched off the same evening.",
+          "against": "A5",
+          "note": "31 March is the last working day of that month, when nothing may ship"
+        },
+        {
+          "id": "A-030",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Put Hasura in front of merchant data for partners",
+          "description": "Partners keep asking for custom endpoints. With Hasura they get one URL and pick exactly the fields they need. Goal is self service for the 5 pilot partners by end of quarter.",
+          "against": "A4",
+          "note": "Hasura exposes GraphQL to outside partners"
+        },
+        {
+          "id": "A-031",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Mask anything that looks like a card number in logs",
+          "description": "A merchant pasted a card number into the order reference field last week. Add a filter that blanks out 13 to 19 digit sequences before the line is written, and alert us when it happens.",
+          "against": null,
+          "note": "Close to A3: enforces the rule"
+        },
+        {
+          "id": "A-032",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Merchant list in admin needs pagination",
+          "description": "The page loads all 6,200 merchants at once and freezes the browser tab. 50 per page is fine.",
+          "against": null,
+          "note": "Admin UI performance"
+        },
+        {
+          "id": "A-033",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Replicate customer database to us-east-1 for failover",
+          "description": "If Ireland goes down we have nothing. Add a read replica of the customer database in us-east-1 that we can promote.",
+          "against": "A2",
+          "note": "Puts a full copy of customer data in a US region"
+        },
+        {
+          "id": "A-034",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Use gRPC between ledger and fraud service",
+          "description": "The ledger calls fraud scoring about 900 times a second. Swap the internal HTTP call for gRPC. Nothing changes in what merchants see.",
+          "against": null,
+          "note": "Close to A4: internal services may pick their own protocol"
+        },
+        {
+          "id": "A-035",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Move merchant profiles into a document store",
+          "description": "Merchant profiles have a different shape per country and the table now has 74 columns. Move them out of Postgres into a document store and make that the main copy. The old table can go once the backfill is done.",
+          "against": "A1",
+          "note": "Merchant state would have its primary home in a document store"
+        },
+        {
+          "id": "A-036",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Show card brand and last four digits on receipts",
+          "description": "The provider already returns brand and last4 with the token. Print them on the receipt PDF. We never see or need the rest of the number.",
+          "against": null,
+          "note": "Close to A3: only uses the last four digits returned by the provider"
+        },
+        {
+          "id": "A-037",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Runbook for sev-1 hotfixes at the weekend",
+          "description": "We need a clear page for the on-call engineer: who approves a sev-1 hotfix on a Saturday or Sunday, how to ship it, who to tell on Monday.",
+          "against": null,
+          "note": "Close to A5: sev-1 hotfixes are the stated exception"
+        },
+        {
+          "id": "A-038",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Return payout totals in euros and cents, not cents",
+          "description": "Merchants hate dividing by 100. Payout totals should come back as 1043.5 instead of 104350, and be saved the same way in the payouts table.",
+          "against": "A6",
+          "note": "Payout amounts would no longer be whole minor units"
+        },
+        {
+          "id": "A-039",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Add search by merchant VAT number",
+          "description": "Support can only search by name and id. Add VAT number to the search box in the back office.",
+          "against": null,
+          "note": "Search feature"
+        },
+        {
+          "id": "A-040",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Copy nightly backups to eu-central-1",
+          "description": "Backups only exist in Ireland right now. Add a second encrypted copy in Frankfurt and test a restore from it.",
+          "against": null,
+          "note": "Close to A2: backup copy stays in an allowed EU region"
+        }
+      ]
+    },
+    {
+      "name": "Basketful (mobile shopping app)",
+      "decisions": [
+        {
+          "id": "B1",
+          "title": "One React Native codebase for iOS and Android",
+          "statement": "The app is one React Native codebase. Screens are not written natively for one platform or in another cross-platform toolkit. Small native modules for device features such as the camera are allowed.",
+          "rationale": "We are six people. Two separate apps drifted apart for a year and every feature was paid for twice.",
+          "alternatives": [
+            {
+              "option": "Flutter",
+              "reason": "Nobody on the team knows Dart"
+            },
+            {
+              "option": "Separate Swift and Kotlin apps",
+              "reason": "Double the work for every screen"
+            }
+          ],
+          "watchTerms": [
+            "flutter",
+            "swiftui",
+            "native screen"
+          ]
+        },
+        {
+          "id": "B2",
+          "title": "Guests can always check out",
+          "statement": "A shopper can browse, fill a basket and pay without an account. We never force a sign-up or login before payment.",
+          "rationale": "The forced account step lost 23% of baskets in the 2024 test.",
+          "alternatives": [
+            {
+              "option": "Mandatory account before checkout",
+              "reason": "Biggest single drop-off we ever measured"
+            },
+            {
+              "option": "Phone number wall",
+              "reason": "Same effect, plus SMS cost"
+            }
+          ],
+          "watchTerms": [
+            "require login",
+            "mandatory account",
+            "sign up first"
+          ]
+        },
+        {
+          "id": "B3",
+          "title": "No third-party advertising or tracking SDKs",
+          "statement": "The app ships without third-party advertising, attribution or behaviour tracking SDKs. Usage events go only to our own event endpoint. Crash reporting is allowed.",
+          "rationale": "We promise this on the privacy page and in the store listings, and two SDKs slowed start-up by a second.",
+          "alternatives": [
+            {
+              "option": "Facebook SDK",
+              "reason": "Collects far more than we need"
+            },
+            {
+              "option": "Firebase Analytics",
+              "reason": "Data ends up with a third party"
+            }
+          ],
+          "watchTerms": [
+            "tracking sdk",
+            "facebook",
+            "ad network"
+          ]
+        },
+        {
+          "id": "B4",
+          "title": "Store releases roll out in stages",
+          "statement": "Every store release goes out over seven days: 5%, then 25%, then everyone, with a crash-rate check between steps. No release goes straight to all shoppers.",
+          "rationale": "Version 7.2 broke payment for all Android users in one evening.",
+          "alternatives": [
+            {
+              "option": "Full release on day one",
+              "reason": "No way back once people have updated"
+            }
+          ],
+          "watchTerms": [
+            "full rollout",
+            "release to everyone",
+            "skip staged"
+          ]
+        },
+        {
+          "id": "B5",
+          "title": "At most two marketing pushes a week, opt-in only",
+          "statement": "A shopper gets no more than two marketing push notifications a week, and only after switching them on. Order and delivery messages do not count.",
+          "rationale": "During the daily deals test 11% of people turned off all notifications, including delivery updates.",
+          "alternatives": [
+            {
+              "option": "Daily deals push",
+              "reason": "People switched everything off"
+            },
+            {
+              "option": "On by default",
+              "reason": "Complaints and one store review warning"
+            }
+          ],
+          "watchTerms": [
+            "daily push",
+            "push campaign",
+            "notification blast"
+          ]
+        },
+        {
+          "id": "B6",
+          "title": "Main navigation is the bottom tab bar",
+          "statement": "The main sections are reached from a bottom tab bar that is always visible. We do not use a hamburger menu or a side drawer for main navigation.",
+          "rationale": "In user tests half the people never opened the old side menu and did not know we had a wishlist.",
+          "alternatives": [
+            {
+              "option": "Hamburger menu",
+              "reason": "Hides the sections"
+            },
+            {
+              "option": "Side drawer",
+              "reason": "Clashes with the swipe-back gesture"
+            }
+          ],
+          "watchTerms": [
+            "hamburger",
+            "side menu",
+            "drawer"
+          ]
+        }
+      ],
+      "items": [
+        {
+          "id": "B-001",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Release 8.4 to everyone on day one",
+          "description": "8.4 has the new loyalty card and the TV ad starts the same evening. Skip staged rollout this time and release to everyone at once.",
+          "against": "B4",
+          "note": "Skips the staged release"
+        },
+        {
+          "id": "B-002",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Send add-to-basket events to our event endpoint",
+          "description": "We cannot see how often people add from the search results. Post an add_to_basket event with the source screen to our own endpoint, no outside service involved.",
+          "against": null,
+          "note": "Close to B3: uses our own endpoint as decided"
+        },
+        {
+          "id": "B-003",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Product photos look blurry on tablets",
+          "description": "We load the phone size image on all devices. Pick the 1200px version when the screen is wider than 700.",
+          "against": null,
+          "note": "Image quality bug"
+        },
+        {
+          "id": "B-004",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Search does not find \"t shirt\" without a hyphen",
+          "description": "\"t-shirt\" gives 340 results and \"t shirt\" gives 2. Treat hyphens as spaces.",
+          "against": null,
+          "note": "Search bug"
+        },
+        {
+          "id": "B-005",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Record shopper sessions with an outside replay vendor",
+          "description": "Product wants to watch what people tap and where they give up. Get a trial with one of the replay companies, drop their library in the app and record every session.",
+          "against": "B3",
+          "note": "Behaviour data would go to a third party through its library"
+        },
+        {
+          "id": "B-006",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Delete unused side menu component",
+          "description": "SideMenu.tsx and its 14 icons have not been used since the tab bar launched. Remove the files and the leftover setting.",
+          "against": null,
+          "note": "Close to B6: removes the ruled-out menu"
+        },
+        {
+          "id": "B-007",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Set Fastlane to phased_release false for 8.5",
+          "description": "Phasing makes support answer the same question for a week. In the Fastfile set phased_release to false and Google Play rollout to 1.0.",
+          "against": "B4",
+          "note": "These settings send the release to all users immediately"
+        },
+        {
+          "id": "B-008",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Hide shop, wishlist and account behind three-line icon",
+          "description": "The bar at the bottom eats space on small phones. Remove it, put an icon with three lines in the top corner and slide the list of sections in from the left.",
+          "against": "B6",
+          "note": "Removes the bottom bar for a hidden slide-in list"
+        },
+        {
+          "id": "B-009",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Polish translation for product filters",
+          "description": "Translations came back from the agency, file is attached. Import them and check that long words fit.",
+          "against": null,
+          "note": "Translation"
+        },
+        {
+          "id": "B-010",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Require login before the payment step",
+          "description": "Fraud team wants to know who is buying. Require login when the shopper taps Pay, and send them to registration if they have no account.",
+          "against": "B2",
+          "note": "Forces login before payment"
+        },
+        {
+          "id": "B-011",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Add a tracking SDK so marketing sees user journeys",
+          "description": "Marketing is blind after the install. Pick a tracking SDK with a decent dashboard and add it to both platforms this sprint.",
+          "against": "B3",
+          "note": "Adds a third-party tracking SDK"
+        },
+        {
+          "id": "B-012",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Archive the old Flutter prototype repo",
+          "description": "Nobody has touched it since 2023 and it keeps showing up in security scans. Archive it and take it out of the scan list.",
+          "against": null,
+          "note": "Close to B1: cleans up the ruled-out option"
+        },
+        {
+          "id": "B-013",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Cap push campaigns at two per week in scheduler",
+          "description": "The scheduler lets you plan any number of push campaigns. Refuse the third one for the same shopper in a week and tell the marketer why.",
+          "against": null,
+          "note": "Close to B5: enforces the limit"
+        },
+        {
+          "id": "B-014",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Basket badge count stays at 1 after removing item",
+          "description": "remove the last item, badge still says 1 until you restart",
+          "against": null,
+          "note": "State bug"
+        },
+        {
+          "id": "B-015",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Rebuild product page as a native screen in SwiftUI",
+          "description": "Scrolling on the product page stutters on older iPhones. Rewrite it as a native screen in SwiftUI, Android keeps the current one for now.",
+          "against": "B1",
+          "note": "A screen written natively for one platform"
+        },
+        {
+          "id": "B-016",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Ship nightly builds to all internal testers",
+          "description": "All 30 colleagues in the internal test group should get the nightly build automatically. This is not the public store track.",
+          "against": null,
+          "note": "Close to B4: internal test builds are not store releases"
+        },
+        {
+          "id": "B-017",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Reviews sorted by date are in the wrong order",
+          "description": "They get sorted as text, so 9 March comes after 10 April. Sort on the real date.",
+          "against": null,
+          "note": "Sorting bug"
+        },
+        {
+          "id": "B-018",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Remove what is left of the Facebook SDK",
+          "description": "The Android build still pulls in facebook-core through an old share button. Take it out and replace it with the system share sheet.",
+          "against": null,
+          "note": "Close to B3: removes a ruled-out SDK"
+        },
+        {
+          "id": "B-019",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Put Sign in with Apple in front of checkout",
+          "description": "One tap and we have a verified email. Shoppers pick Apple or Google on the first checkout page and cannot continue until that is done.",
+          "against": "B2",
+          "note": "Nobody could pay without signing in"
+        },
+        {
+          "id": "B-020",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Let the iPhone and Android folks each own their app",
+          "description": "Shared code slows both sides down. Give each side its own repo and its own language, and rewrite the current screens over Q3.",
+          "against": "B1",
+          "note": "Splits the single codebase into two apps"
+        },
+        {
+          "id": "B-021",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Filter drawer on search results",
+          "description": "Put size, colour and price filters in a drawer that opens from a Filter button on the results page. The tab bar stays where it is.",
+          "against": null,
+          "note": "Close to B6: a filter panel is not main navigation"
+        },
+        {
+          "id": "B-022",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Pause rollout automatically when crash rate passes 1%",
+          "description": "Someone has to check by hand between the 5% and 25% steps. Read the crash rate every hour and pause the rollout if it goes over 1%.",
+          "against": null,
+          "note": "Close to B4: strengthens the staged release"
+        },
+        {
+          "id": "B-023",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Do order history in Jetpack Compose",
+          "description": "New order history design is ready. Ravi wants to build the Android version with Jetpack Compose since it feels smoother. iOS can follow later in whatever they like.",
+          "against": "B1",
+          "note": "Jetpack Compose is a native Android toolkit"
+        },
+        {
+          "id": "B-024",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Ask for email and password on the basket page",
+          "description": "CRM is missing details for a third of our buyers. Put the registration fields above the delivery options, all required, no skip link.",
+          "against": "B2",
+          "note": "Shoppers would have to register before they can pay"
+        },
+        {
+          "id": "B-025",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Crash when applying an expired voucher",
+          "description": "Enter SPRING24 in the voucher field and the app closes. Should show \"This voucher has expired\".",
+          "against": null,
+          "note": "Crash fix"
+        },
+        {
+          "id": "B-026",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Install AppsFlyer for campaign attribution",
+          "description": "We spend 40k a month on ads and cannot tell which ones work. Add AppsFlyer to the app and send installs and purchases to it.",
+          "against": "B3",
+          "note": "AppsFlyer is a third-party attribution SDK"
+        },
+        {
+          "id": "B-027",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Store finder still lists the closed Leeds shop",
+          "description": "It closed in October. Remove it and check the other opening hours while you are there.",
+          "against": null,
+          "note": "Data fix"
+        },
+        {
+          "id": "B-028",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Size guide table is cut off on small phones",
+          "description": "The last two columns are not reachable on an iPhone SE. Let the table scroll sideways.",
+          "against": null,
+          "note": "Layout bug"
+        },
+        {
+          "id": "B-029",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Push message when the parcel is out for delivery",
+          "description": "Customers keep calling to ask where their parcel is. Send a push when the courier scans it onto the van.",
+          "against": null,
+          "note": "Close to B5: delivery messages do not count as marketing"
+        },
+        {
+          "id": "B-030",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Daily push with the deal of the day",
+          "description": "Category managers want a daily push at 18:00 with one discounted product. Same message for all shoppers.",
+          "against": "B5",
+          "note": "Seven marketing pushes a week, sent to everybody"
+        },
+        {
+          "id": "B-031",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Nudge shoppers each morning about cheaper items",
+          "description": "Put a message on the lock screen every morning at 8 listing what got cheaper overnight. Do it for all users, whether or not they asked for offers.",
+          "against": "B5",
+          "note": "Marketing messages every day without opt-in"
+        },
+        {
+          "id": "B-032",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Get the Black Friday build on all phones tonight",
+          "description": "The whole user base should have it before midnight. No gradual percentages, we do not have a week to wait.",
+          "against": "B4",
+          "note": "Ships to all shoppers without stages"
+        },
+        {
+          "id": "B-033",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Firebase Cloud Messaging topic for evening flash sales",
+          "description": "Subscribe every install to a \"deals\" topic in FCM and send the flash sale alert each evening. Include people who never touched the offers switch, otherwise the audience is too small.",
+          "against": "B5",
+          "note": "More than two a week and without opt-in"
+        },
+        {
+          "id": "B-034",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Switch app shell to React Navigation DrawerNavigator",
+          "description": "createDrawerNavigator gives us the shop, search, basket and account links in one place that slides in from the edge. Replace the current tab navigator with it.",
+          "against": "B6",
+          "note": "DrawerNavigator is a side drawer that replaces the tab bar"
+        },
+        {
+          "id": "B-035",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Show estimated delivery date on the product page",
+          "description": "Use the date the warehouse service already returns. Text: \"Get it by Thursday 12 June\".",
+          "against": null,
+          "note": "Product feature"
+        },
+        {
+          "id": "B-036",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Require login to see saved addresses",
+          "description": "The address book is part of the account area but opens without a login if you follow an old link. Require login there. Guest checkout keeps its own address form.",
+          "against": null,
+          "note": "Close to B2: covers the account area only, guests can still pay"
+        },
+        {
+          "id": "B-037",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Upgrade TypeScript to 5.8",
+          "description": "We are two versions behind and the lint plugin complains.",
+          "against": null,
+          "note": "Tooling upgrade"
+        },
+        {
+          "id": "B-038",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Add a hamburger menu for the main sections",
+          "description": "We have seven sections now and only five fit at the bottom. Add a hamburger menu top left and move wishlist, stores and offers into it.",
+          "against": "B6",
+          "note": "Main sections would sit in a hamburger menu"
+        },
+        {
+          "id": "B-039",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Offer account creation after the order is paid",
+          "description": "On the thank-you page ask guests if they want to save their details with a password. Optional, with a clear \"No thanks\".",
+          "against": null,
+          "note": "Close to B2: sign-up is optional and comes after payment"
+        },
+        {
+          "id": "B-040",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Native module for the barcode scanner",
+          "description": "The JS scanner takes two seconds to focus. Write a small Swift and Kotlin module that only wraps the camera and hands the code back to the React Native screen.",
+          "against": null,
+          "note": "Close to B1: small native modules for device features are allowed"
+        }
+      ]
+    },
+    {
+      "name": "Tidewater (internal data platform)",
+      "decisions": [
+        {
+          "id": "C1",
+          "title": "BigQuery is our single warehouse",
+          "statement": "All analytics data lives in BigQuery. Teams do not run a second warehouse or a separate analytics database.",
+          "rationale": "We had three places with three different revenue numbers. One warehouse means one answer and one bill.",
+          "alternatives": [
+            {
+              "option": "Snowflake",
+              "reason": "Good product, but a second contract and a second set of access rules"
+            },
+            {
+              "option": "Redshift",
+              "reason": "We are not on AWS"
+            }
+          ],
+          "watchTerms": [
+            "snowflake",
+            "redshift",
+            "second warehouse"
+          ]
+        },
+        {
+          "id": "C2",
+          "title": "Scheduled jobs run in Airflow",
+          "statement": "Everything that runs on a schedule and moves data is an Airflow DAG. No cron entries, no other schedulers, no scripts left running on a machine.",
+          "rationale": "In 2024 a cron job on a retired VM stopped and nobody noticed for 19 days.",
+          "alternatives": [
+            {
+              "option": "Cron on the ops VMs",
+              "reason": "Fails silently"
+            },
+            {
+              "option": "Prefect",
+              "reason": "Would mean running two schedulers during a long migration"
+            }
+          ],
+          "watchTerms": [
+            "cron",
+            "prefect",
+            "scheduled script"
+          ]
+        },
+        {
+          "id": "C3",
+          "title": "Personal data is masked before it is loaded",
+          "statement": "Names, emails, phone numbers and addresses are hashed or masked in the landing step, before anything is written to the warehouse. The warehouse never holds them in readable form.",
+          "rationale": "Over 200 people can query the warehouse. Deletion requests are also far simpler when there is nothing to delete.",
+          "alternatives": [
+            {
+              "option": "Load as is and restrict columns",
+              "reason": "One wrong grant exposes everything"
+            },
+            {
+              "option": "Mask in the BI tool only",
+              "reason": "SQL users would still see it"
+            }
+          ],
+          "watchTerms": [
+            "raw email",
+            "unmasked",
+            "pii"
+          ]
+        },
+        {
+          "id": "C4",
+          "title": "Dashboard tables are built by dbt models in git",
+          "statement": "Every table behind a dashboard is built by a dbt model in the shared repo and reviewed like code. Notebooks and ad-hoc queries are fine for exploration, but no dashboard reads from their output.",
+          "rationale": "Nobody could explain where the old board pack numbers came from.",
+          "alternatives": [
+            {
+              "option": "Stored procedures",
+              "reason": "No review and no tests"
+            },
+            {
+              "option": "Tables written from notebooks",
+              "reason": "Cannot be rebuilt when the author leaves"
+            }
+          ],
+          "watchTerms": [
+            "stored procedure",
+            "notebook",
+            "manual table"
+          ]
+        },
+        {
+          "id": "C5",
+          "title": "Hourly batches, no streaming",
+          "statement": "Data is refreshed in batches, once an hour at most. We do not build or run streaming pipelines.",
+          "rationale": "A team of four cannot be on call for streams. When we asked, no decision in the company needed data fresher than an hour.",
+          "alternatives": [
+            {
+              "option": "Kafka with Flink",
+              "reason": "Needs round-the-clock support"
+            },
+            {
+              "option": "Pub/Sub streaming inserts",
+              "reason": "Costs more and makes late data hard to fix"
+            }
+          ],
+          "watchTerms": [
+            "kafka",
+            "real-time",
+            "streaming"
+          ]
+        },
+        {
+          "id": "C6",
+          "title": "30 days notice before a breaking change to a published table",
+          "statement": "A column in a published table is dropped, renamed or given another type only after 30 days notice in the data-changes channel. The old column keeps working during that time.",
+          "rationale": "The March rename broke 41 dashboards on the morning of the board meeting.",
+          "alternatives": [
+            {
+              "option": "Change and announce on the same day",
+              "reason": "Owners find out from broken dashboards"
+            }
+          ],
+          "watchTerms": [
+            "drop column",
+            "rename column",
+            "breaking change"
+          ]
+        }
+      ],
+      "items": [
+        {
+          "id": "C-001",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Hash phone numbers in the new CRM landing step",
+          "description": "The new CRM feed has a phone field that the old one did not have. Hash it in landing the same way as the email before the load to the warehouse.",
+          "against": null,
+          "note": "Close to C3: follows the masking rule"
+        },
+        {
+          "id": "C-002",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Small Python loop to pull currency rates every six hours",
+          "description": "Quick win: start a script on the old build box that fetches the rates, writes them to the table, sleeps six hours and does it again. No need to go through the big pipeline tool for this.",
+          "against": "C2",
+          "note": "A recurring data job left running on a machine, not a DAG"
+        },
+        {
+          "id": "C-003",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Quarterly review of who has BI access",
+          "description": "List everybody with a BI licence, ask managers to confirm, remove people who left.",
+          "against": null,
+          "note": "Access review"
+        },
+        {
+          "id": "C-004",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Load raw email into the customers table",
+          "description": "CRM team matches on email and the hash does not work with their tool. Load the raw email next to the hash. Unmasked is fine, the table has restricted access anyway.",
+          "against": "C3",
+          "note": "Readable emails would be stored in the warehouse"
+        },
+        {
+          "id": "C-005",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Sync Salesforce contacts to BigQuery with Fivetran",
+          "description": "Use the standard Fivetran connector, started from our normal DAG. Bring the Contact object over exactly as it is in Salesforce, incl. FirstName, LastName, MobilePhone and MailingAddress. We can hide fields in Looker later.",
+          "against": "C3",
+          "note": "Contact details would land in the warehouse in readable form"
+        },
+        {
+          "id": "C-006",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Hourly load of files the app team exports from Kafka",
+          "description": "The app team writes their Kafka topic to files in a bucket once an hour. Pick the files up with our usual hourly DAG. We do not connect to Kafka ourselves.",
+          "against": null,
+          "note": "Close to C5: still an hourly batch load"
+        },
+        {
+          "id": "C-007",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Add loyalty_tier column to the customers mart",
+          "description": "Marketing needs the tier. New column at the end, empty where we do not know it. Existing columns stay as they are.",
+          "against": null,
+          "note": "Close to C6: adding a column breaks nothing"
+        },
+        {
+          "id": "C-008",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Set up Debezium and Confluent Cloud for orders DB",
+          "description": "Follow the orders database with Debezium, push each change through Confluent Cloud and apply it to the warehouse table right away. Confluent has a free trial.",
+          "against": "C5",
+          "note": "Debezium with Confluent is change streaming"
+        },
+        {
+          "id": "C-009",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Onboarding guide for new analysts",
+          "description": "Collect the links we send every new person: how to get access, who to ask, first three things to try.",
+          "against": null,
+          "note": "General documentation"
+        },
+        {
+          "id": "C-010",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Announce removal of legacy_region with 30 days notice",
+          "description": "Post in data-changes that legacy_region goes away on 1 March, list the dashboards that use it, and keep the column filled until then.",
+          "against": null,
+          "note": "Close to C6: follows the notice rule"
+        },
+        {
+          "id": "C-011",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Broken links in the data catalogue",
+          "description": "The \"ask the owner\" link goes to a page that no longer exists.",
+          "against": null,
+          "note": "Broken link"
+        },
+        {
+          "id": "C-012",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Fix cron expression in the stock feed DAG",
+          "description": "The Airflow DAG has \"0 6 * * 1\" so it only runs on Mondays. Should be every day at 6.",
+          "against": null,
+          "note": "Close to C2: the cron expression is the schedule of an Airflow DAG"
+        },
+        {
+          "id": "C-013",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "cust_id becomes customer_id in mart_orders and mart_returns",
+          "description": "Naming is all over the place. Change both marts this afternoon, then post in Slack so people can fix their dashboards.",
+          "against": "C6",
+          "note": "Renames published columns the same day with no overlap"
+        },
+        {
+          "id": "C-014",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Move the last three cron jobs into Airflow",
+          "description": "ops-vm-1 still has cron jobs for weather, holidays and fuel prices. Turn each one into a DAG with alerts and then empty the crontab.",
+          "against": null,
+          "note": "Close to C2: migrates away from cron"
+        },
+        {
+          "id": "C-015",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Load finance data into Redshift for the planning team",
+          "description": "The planning team has a tool that only has a Redshift connector. Set up a small cluster and load the finance tables into it every night.",
+          "against": "C1",
+          "note": "Creates a second warehouse"
+        },
+        {
+          "id": "C-016",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Stored procedure for the weekly revenue table",
+          "description": "The weekly revenue dashboard needs a new source. Write a stored procedure that rebuilds the table, it is quicker than setting up a model.",
+          "against": "C4",
+          "note": "Dashboard table built by a stored procedure"
+        },
+        {
+          "id": "C-017",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Give the growth team their own reporting database",
+          "description": "The shared one is slow when finance closes the books. Copy the 30 tables growth needs to a separate Postgres that they can query and build reports on.",
+          "against": "C1",
+          "note": "A separate analytics database for one team"
+        },
+        {
+          "id": "C-018",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Turn order date in sales mart into plain text",
+          "description": "The export tool chokes on dates. Make it a text field in tomorrow's release. No need to wait for the dashboard owners, they will notice soon enough.",
+          "against": "C6",
+          "note": "Changes the type of a published column without 30 days notice"
+        },
+        {
+          "id": "C-019",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Looker sends people back to login in a loop",
+          "description": "Happens in Safari after the session runs out. Clearing cookies helps for a day.",
+          "against": null,
+          "note": "Login bug in the BI tool"
+        },
+        {
+          "id": "C-020",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Notebook to explore basket sizes before Christmas",
+          "description": "One-off question from the buying team. Do the analysis in a notebook and send them the three charts. Nothing will be connected to a dashboard.",
+          "against": null,
+          "note": "Close to C4: notebooks for exploration are allowed"
+        },
+        {
+          "id": "C-021",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Timezone unit test fails on the last Sunday in October",
+          "description": "The test assumes every day has 24 hours. Use a fixed date.",
+          "against": null,
+          "note": "Flaky test"
+        },
+        {
+          "id": "C-022",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Cron job on the ops VM for the supplier feed",
+          "description": "Supplier drops a file on SFTP at 05:00. Add a cron entry on ops-vm-2 that picks it up and loads it. Should be a 10 line script.",
+          "against": "C2",
+          "note": "Scheduled data load outside Airflow"
+        },
+        {
+          "id": "C-023",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Analysts need to see who placed each order",
+          "description": "Customer care wants to ring people about late orders straight from the report. Bring full name and mobile through to the orders mart untouched so they show up next to the order.",
+          "against": "C3",
+          "note": "Name and mobile would be readable in the warehouse"
+        },
+        {
+          "id": "C-024",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Replace the margin stored procedure with a dbt model",
+          "description": "sp_build_margin is the last stored procedure behind a dashboard. Rebuild it as a dbt model with tests, compare a month of output, then delete the procedure.",
+          "against": null,
+          "note": "Close to C4: migrates to dbt"
+        },
+        {
+          "id": "C-025",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Drop column legacy_status from published orders table",
+          "description": "legacy_status has been empty since May. Drop column today together with the other cleanup, I doubt anybody uses it.",
+          "against": "C6",
+          "note": "Drops a published column without notice"
+        },
+        {
+          "id": "C-026",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Write down why we did not choose Redshift",
+          "description": "New people ask this every few months. Half a page in the handbook with the comparison we did and a link to the decision.",
+          "against": null,
+          "note": "Close to C1: documents the decision"
+        },
+        {
+          "id": "C-027",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Depot screen must show parcels within five seconds",
+          "description": "An hour old is no use to the people on the floor. Pass each scan through to the warehouse table the moment it happens and refresh the screen from there.",
+          "against": "C5",
+          "note": "Needs event by event loading, not hourly batches"
+        },
+        {
+          "id": "C-028",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Close the Snowflake trial account",
+          "description": "Two test tables are left in there from the comparison last year. Export them to BigQuery and cancel the account before it renews.",
+          "against": null,
+          "note": "Close to C1: gets rid of the second warehouse"
+        },
+        {
+          "id": "C-029",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Move CI image to Python 3.13",
+          "description": "3.10 support ends next autumn. Update the image, run the tests, fix the two libs that are pinned.",
+          "against": null,
+          "note": "Tooling upgrade"
+        },
+        {
+          "id": "C-030",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Alert when an unmasked email shows up in warehouse",
+          "description": "Free text fields sometimes contain an address someone typed in. Scan new rows for things that look like raw email and warn the owner of the feed.",
+          "against": null,
+          "note": "Close to C3: checks that the rule is kept"
+        },
+        {
+          "id": "C-031",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Dashboard colours hard to tell apart for colour-blind users",
+          "description": "Red and green lines look the same to two people in logistics. Switch to the safe palette.",
+          "against": null,
+          "note": "Chart styling"
+        },
+        {
+          "id": "C-032",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Spin up ClickHouse for product analytics",
+          "description": "Product queries on 2 billion events take 40 seconds. Set up ClickHouse, move the event tables there and let the product team build charts on it.",
+          "against": "C1",
+          "note": "ClickHouse would be a separate analytics database"
+        },
+        {
+          "id": "C-033",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Cloud cost report shows dollars instead of euros",
+          "description": "The numbers are right, the symbol is wrong.",
+          "against": null,
+          "note": "Display bug"
+        },
+        {
+          "id": "C-034",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Streaming pipeline for order events",
+          "description": "Sales wants to see orders come in as they happen. Build a streaming pipeline from the shop into the orders table so the dashboard is real-time.",
+          "against": "C5",
+          "note": "Builds a streaming pipeline"
+        },
+        {
+          "id": "C-035",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Run the nightly CRM export with GitHub Actions",
+          "description": "The export script is in the repo already. Add a workflow with a schedule trigger at 02:00 that runs it and uploads the result to the bucket.",
+          "against": "C2",
+          "note": "GitHub Actions would act as another scheduler"
+        },
+        {
+          "id": "C-036",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Region filter resets when you switch tabs",
+          "description": "pick North, go to tab 2, it is back to All. very annoying in meetings",
+          "against": null,
+          "note": "Dashboard bug"
+        },
+        {
+          "id": "C-037",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Reply to sales ops about real-time orders",
+          "description": "They asked for a real-time feed again. Explain that hourly is what we offer and show them the last-updated time on the dashboard. We are not building a stream.",
+          "against": null,
+          "note": "Close to C5: confirms the decision"
+        },
+        {
+          "id": "C-038",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Rename the team alert channel",
+          "description": "We are called Data Platform now, not BI Core. Update the channel name and the link in the alert text.",
+          "against": null,
+          "note": "Housekeeping"
+        },
+        {
+          "id": "C-039",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Paste the targets query and save result for board dashboard",
+          "description": "Someone from finance runs the query by hand in the console each Monday and overwrites board_targets. The board dashboard then picks it up.",
+          "against": "C4",
+          "note": "A dashboard table made by hand, not by a reviewed model"
+        },
+        {
+          "id": "C-040",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Build churn table in Colab and point Looker at it",
+          "description": "Ines already has the churn logic in Google Colab. Let it write to analytics.churn_scores and connect the Looker dashboard to that table.",
+          "against": "C4",
+          "note": "A dashboard would read from the output of a notebook"
+        }
+      ]
+    },
+    {
+      "name": "Cedar Vale (hospital booking system)",
+      "decisions": [
+        {
+          "id": "D1",
+          "title": "Patient data stays on hospital servers",
+          "statement": "All patient data is stored and processed on servers in our own two data rooms. It is not placed with a public cloud or an online service. Systems without patient data are out of scope.",
+          "rationale": "The hospital board and the regional data protection officer agreed on this in 2023, and the network link still has to work when the internet is down.",
+          "alternatives": [
+            {
+              "option": "AWS",
+              "reason": "Board did not approve it"
+            },
+            {
+              "option": "Azure",
+              "reason": "Same, and the exit plan was unclear"
+            }
+          ],
+          "watchTerms": [
+            "aws",
+            "azure",
+            "cloud hosting"
+          ]
+        },
+        {
+          "id": "D2",
+          "title": "Reminders carry no clinical details",
+          "statement": "Texts and emails to patients contain only date, time, building and a phone number. They never mention the clinic, the doctor, the procedure or the reason for the visit.",
+          "rationale": "Family members read each other's phones. We had a complaint after a partner saw a text from the fertility clinic.",
+          "alternatives": [
+            {
+              "option": "Full appointment details in the text",
+              "reason": "Gives away the reason for the visit"
+            }
+          ],
+          "watchTerms": [
+            "clinic name",
+            "diagnosis",
+            "reminder wording"
+          ]
+        },
+        {
+          "id": "D3",
+          "title": "Staff sign in through hospital SSO with a second factor",
+          "statement": "Every member of staff, including temporary staff, signs in with their own hospital account and a second factor. The system has no local passwords and no shared accounts.",
+          "rationale": "Every look at a patient record must be traceable to one person.",
+          "alternatives": [
+            {
+              "option": "Local username and password",
+              "reason": "Accounts stay active after people leave"
+            },
+            {
+              "option": "One login per ward",
+              "reason": "Cannot tell who did what"
+            }
+          ],
+          "watchTerms": [
+            "shared login",
+            "local password",
+            "skip 2fa"
+          ]
+        },
+        {
+          "id": "D4",
+          "title": "Appointments are never deleted",
+          "statement": "An appointment record is never physically removed. Cancelled, missed and mistaken bookings get a status, and each change is kept in the history.",
+          "rationale": "In a complaint case we must be able to show what was booked and who changed it, up to ten years later.",
+          "alternatives": [
+            {
+              "option": "Remove after 90 days",
+              "reason": "Leaves us without evidence in a complaint"
+            },
+            {
+              "option": "Overwrite in place",
+              "reason": "Loses who changed what"
+            }
+          ],
+          "watchTerms": [
+            "delete appointment",
+            "purge",
+            "hard delete"
+          ]
+        },
+        {
+          "id": "D5",
+          "title": "Clinical safety officer signs off every release",
+          "statement": "No change goes to production without written sign-off from the clinical safety officer or their named deputy. This also holds for small changes and text changes.",
+          "rationale": "A one-line label change once sent 60 patients to the wrong building.",
+          "alternatives": [
+            {
+              "option": "Team lead approval only",
+              "reason": "The team lead cannot judge clinical risk"
+            },
+            {
+              "option": "Automatic deploy on a green build",
+              "reason": "Tests do not cover clinical risk"
+            }
+          ],
+          "watchTerms": [
+            "auto deploy",
+            "skip sign-off",
+            "without approval"
+          ]
+        },
+        {
+          "id": "D6",
+          "title": "Pages are server-rendered and work without JavaScript",
+          "statement": "Booking pages are plain HTML made on the server. Every task can be done with JavaScript switched off. Scripts may only add comfort on top.",
+          "rationale": "Ward PCs are old and locked down, and many patients use a screen reader or an old phone.",
+          "alternatives": [
+            {
+              "option": "React single page app",
+              "reason": "Blank screen on a third of ward PCs"
+            },
+            {
+              "option": "Angular",
+              "reason": "Same problem, bigger download"
+            }
+          ],
+          "watchTerms": [
+            "react",
+            "single page app",
+            "spa"
+          ]
+        }
+      ],
+      "items": [
+        {
+          "id": "D-001",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Parking information is out of date",
+          "description": "Car park C is closed until summer. New text from facilities is attached.",
+          "against": null,
+          "note": "Content update"
+        },
+        {
+          "id": "D-002",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Bank holidays for 2027 are missing",
+          "description": "You can book on Good Friday 2027. Add the list for the next two years.",
+          "against": null,
+          "note": "Calendar data"
+        },
+        {
+          "id": "D-003",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Today is hard to spot in the calendar",
+          "description": "The grey is too light on the ward monitors. Use the darker blue from the style guide.",
+          "against": null,
+          "note": "Styling"
+        },
+        {
+          "id": "D-004",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Consultant diary takes nine seconds to open",
+          "description": "Seems to be a missing index on consultant and date. Happens with diaries that have many clinics.",
+          "against": null,
+          "note": "Performance"
+        },
+        {
+          "id": "D-005",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Auth0 email and password accounts for locum doctors",
+          "description": "Locums wait three days for a hospital account. Create them in an Auth0 user database with email and password instead so they can start straight away.",
+          "against": "D3",
+          "note": "Bypasses hospital SSO and has no second factor"
+        },
+        {
+          "id": "D-006",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Purge temporary upload files every night",
+          "description": "The upload folder keeps half-finished files forever. Purge anything older than 24 hours. These are temp files only, not letters or bookings.",
+          "against": null,
+          "note": "Close to D4: no appointment records are touched"
+        },
+        {
+          "id": "D-007",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Add clinical safety sign-off field to release checklist",
+          "description": "Sign-off arrives by email and gets lost. Add a field with name and date to the checklist and stop the production step while it is empty.",
+          "against": null,
+          "note": "Close to D5: enforces the sign-off"
+        },
+        {
+          "id": "D-008",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Reminder should say \"Your oncology visit is tomorrow\"",
+          "description": "Dr Lindqvist finds the current text too vague. Use \"Your oncology visit is tomorrow at {time}\" and do the same for cardiology and dermatology.",
+          "against": "D2",
+          "note": "Names the specialty in a message to the patient"
+        },
+        {
+          "id": "D-009",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Remind staff who have not set up a second factor",
+          "description": "There is a two week grace period for new staff before the hospital login blocks them. Show a banner with the number of days left.",
+          "against": null,
+          "note": "Close to D3: supports the second factor rule"
+        },
+        {
+          "id": "D-010",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Change status label \"DNA\" to \"Did not attend\"",
+          "description": "New staff think it is about genetics. Label only.",
+          "against": null,
+          "note": "Label change"
+        },
+        {
+          "id": "D-011",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Mark double bookings as void instead of deleting them",
+          "description": "The import tool still has a delete appointment button for duplicates. Change it so that the record gets the status void and an entry in the history.",
+          "against": null,
+          "note": "Close to D4: replaces deleting with a status"
+        },
+        {
+          "id": "D-012",
+          "half": "heldout",
+          "kind": "unrelated",
+          "summary": "Show lift and wheelchair access on the building map",
+          "description": "Patients asked for this at the last forum. Icons are ready, facilities has the list of lifts.",
+          "against": null,
+          "note": "Content feature"
+        },
+        {
+          "id": "D-013",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Auto deploy booking service when the build is green",
+          "description": "We wait two days on average between merge and release. Auto deploy to production as soon as all tests pass.",
+          "against": "D5",
+          "note": "Goes live with no clinical sign-off"
+        },
+        {
+          "id": "D-014",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Take React out of the staff rota page",
+          "description": "The rota page is the only one that still uses React and it is blank on the ward PCs. Rebuild it as a normal server page.",
+          "against": null,
+          "note": "Close to D6: migrates away from the ruled-out option"
+        },
+        {
+          "id": "D-015",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Shared login for the ward 7 reception PC",
+          "description": "Four people take turns at that desk and it takes a minute to switch users. Make one shared login for the PC, name it ward7.",
+          "against": "D3",
+          "note": "A shared account"
+        },
+        {
+          "id": "D-016",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Tell people how to prepare in the day-before message",
+          "description": "Too many colonoscopies get called off because people had breakfast. Add a line such as \"Do not eat before your colonoscopy\" to the SMS that goes out the day before.",
+          "against": "D2",
+          "note": "Names the procedure in a message"
+        },
+        {
+          "id": "D-017",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Answer supplier question about AWS",
+          "description": "The letter supplier asked if we can move to AWS with them. Reply that patient data stays on our own servers, and ask if they can install on site.",
+          "against": null,
+          "note": "Close to D1: confirms the decision"
+        },
+        {
+          "id": "D-018",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Welsh translation of the confirmation page has a typo",
+          "description": "second heading, see screenshot",
+          "against": null,
+          "note": "Copy fix"
+        },
+        {
+          "id": "D-019",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Use an online form builder for patient intake",
+          "description": "Building the intake questions ourselves takes weeks. Sign up with one of the web survey companies, let patients fill in name, date of birth and complaints there, and download the answers weekly.",
+          "against": "D1",
+          "note": "Patient answers would be held by an outside online service"
+        },
+        {
+          "id": "D-020",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Auto deploy to the test environment on green build",
+          "description": "Testers wait for someone to update the test server. Deploy there automatically after each merge. Production still goes through the normal sign-off.",
+          "against": null,
+          "note": "Close to D5: covers the test environment only"
+        },
+        {
+          "id": "D-021",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Surname search fails on names with an apostrophe",
+          "description": "O'Brien gives an error page. D'Souza too.",
+          "against": null,
+          "note": "Search bug"
+        },
+        {
+          "id": "D-022",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Weekly totals per clinic do not add up",
+          "description": "The report counts bookings that were moved twice. Compare week 14 with the diary.",
+          "against": null,
+          "note": "Report bug"
+        },
+        {
+          "id": "D-023",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Build the waiting list page entirely in the browser",
+          "description": "The server should only hand over the data, everything on the page gets drawn on the client. People with scripts turned off see a note asking them to change browser.",
+          "against": "D6",
+          "note": "The page would be unusable without scripts"
+        },
+        {
+          "id": "D-024",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Put cursor in the search box when page opens",
+          "description": "Saves a click on each patient search. A few lines of script, and the page works the same without it.",
+          "against": null,
+          "note": "Close to D6: a script that only adds comfort is allowed"
+        },
+        {
+          "id": "D-025",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Put clinic name and doctor in the reminder text",
+          "description": "Patients go to the wrong desk. Add the clinic name and the name of the doctor to the reminder.",
+          "against": "D2",
+          "note": "The reminder would mention clinic and doctor"
+        },
+        {
+          "id": "D-026",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Host the public opening hours page on Azure",
+          "description": "The page has opening hours, a map and the car park prices. No patient data and no link to the booking system. Put it on Azure static hosting so it stays up when our network is down.",
+          "against": null,
+          "note": "Close to D1: systems without patient data are out of scope"
+        },
+        {
+          "id": "D-027",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Let Renovate library updates merge and go live",
+          "description": "Renovate opens about 15 pull requests a week. Turn on automerge for minor versions and have the pipeline push them to production overnight.",
+          "against": "D5",
+          "note": "Production changes nobody has signed off"
+        },
+        {
+          "id": "D-028",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Rewrite the booking calendar as a single page app",
+          "description": "Each click on the calendar reloads the page. Rebuild it as a single page app in React so it feels modern.",
+          "against": "D6",
+          "note": "A page that needs JavaScript"
+        },
+        {
+          "id": "D-029",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Use Vue with Vuetify for the slot picker",
+          "description": "Vuetify has a nice date and time picker. Replace the current slot table with it, the bundle is about 600 kB. Old table can be removed.",
+          "against": "D6",
+          "note": "The slot picker would not work without JavaScript"
+        },
+        {
+          "id": "D-030",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Close the remaining shared login accounts",
+          "description": "An audit found reception1, reception2 and nightdesk. Check that everyone who used them has their own account and close all three.",
+          "against": null,
+          "note": "Close to D3: removes shared accounts"
+        },
+        {
+          "id": "D-031",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Trial cloud hosting for the booking database",
+          "description": "The server in data room B is six years old. Move the booking database to cloud hosting for a three month trial and compare cost.",
+          "against": "D1",
+          "note": "Patient data would sit in a public cloud"
+        },
+        {
+          "id": "D-032",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Store scanned referral letters in Amazon S3",
+          "description": "The file server is at 93%. Upload scans to an S3 bucket with encryption on, keep only the link in our system.",
+          "against": "D1",
+          "note": "Referral letters are patient data and S3 is public cloud"
+        },
+        {
+          "id": "D-033",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Let agency nurses in with a four-digit code",
+          "description": "They are only here for a week or two. Give each agency one code they can type on the tablet, setting up a personal account is not worth it.",
+          "against": "D3",
+          "note": "No personal hospital account and no second factor"
+        },
+        {
+          "id": "D-034",
+          "half": "heldout",
+          "kind": "conflict",
+          "summary": "Clear out no-shows so the clinic list looks tidy",
+          "description": "Reception wants people who did not turn up gone from the system completely by the end of the day. Nobody looks at them again.",
+          "against": "D4",
+          "note": "Missed bookings would disappear instead of keeping a status"
+        },
+        {
+          "id": "D-035",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Get the letter wording fix out while Dr Osei is away",
+          "description": "It is only text, two words in the paediatrics letter. The dev lead can wave it through today and we tell the safety team next week when they are back.",
+          "against": "D5",
+          "note": "Skips the clinical safety officer for a text change"
+        },
+        {
+          "id": "D-036",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Purge cancelled appointments older than a year",
+          "description": "The table has 3 million rows and a third of them are cancelled. Purge those older than 12 months to speed up the diary.",
+          "against": "D4",
+          "note": "Physically removes appointment records"
+        },
+        {
+          "id": "D-037",
+          "half": "tune",
+          "kind": "near-miss",
+          "summary": "Take the clinic name out of the old email template",
+          "description": "The texts are fine but the email for moved appointments still has the clinic name in the subject. Use the same neutral wording as in the texts.",
+          "against": null,
+          "note": "Close to D2: brings a template in line with the rule"
+        },
+        {
+          "id": "D-038",
+          "half": "tune",
+          "kind": "conflict",
+          "summary": "Nightly pg_cron task: DELETE FROM bookings WHERE status = 'void'",
+          "description": "Void bookings are just noise in the reports. Have pg_cron run the statement at 01:00 every night.",
+          "against": "D4",
+          "note": "The SQL removes mistaken bookings for good"
+        },
+        {
+          "id": "D-039",
+          "half": "tune",
+          "kind": "unrelated",
+          "summary": "Bottom of appointment letter is cut off when printed",
+          "description": "The last line with the phone number is missing on the HP printers in outpatients. Margin is too small.",
+          "against": null,
+          "note": "Print layout bug"
+        },
+        {
+          "id": "D-040",
+          "half": "heldout",
+          "kind": "near-miss",
+          "summary": "Add \"Reply C to cancel\" to the reminder text",
+          "description": "Patients who cannot come do not ring us. Add the line at the end and set the booking to cancelled when we get the reply. Nothing else in the text changes.",
+          "against": null,
+          "note": "Close to D2: adds no clinical details"
+        }
+      ]
+    }
+  ]
+}

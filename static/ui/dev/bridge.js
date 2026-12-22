@@ -130,7 +130,7 @@ const handlers = {
     }));
     return { source: 'teamwork-graph', groups };
   },
-  'openWork.preview': ({ watchTerms }) => ({ issues: openWork(watchTerms) }),
+  'openWork.preview': ({ decision }) => ({ issues: openWork(decision.watchTerms) }),
   'openWork.check': ({ id }) => ({ found: openWork(decisions.find((d) => d.id === Number(id)).watchTerms).length, flagged: 0 }),
   'decisions.save': ({ id, decision }) => {
     if (!decision.title?.trim()) throw new Error('A decision needs a title.');

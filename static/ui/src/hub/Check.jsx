@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { ACTIVE_STATUSES } from '../../../../src/engine/pressure.js';
 import { assessProposal } from '../../../../src/engine/proposal.js';
+import { reasonFor } from '../../../../src/engine/watch.js';
 import { askAgent } from '../api.js';
 import { Banner, Button, Icon, Lozenge, StatusLozenge, Term } from '../ui.jsx';
 
 const EXAMPLES = [
   'Store uploaded invoices in a new document database so finance can search them.',
-  'Send customer emails and addresses to a US-hosted analytics tool.',
+  'Keep shopping baskets in Couchbase so they survive a restart.',
   'Require an account before a customer can pay.',
 ];
 
@@ -89,9 +90,10 @@ export default function Check({ hub, go, canAsk }) {
                         <span className="row-meta">
                           <span className="muted">Your plan mentions</span>
                           {watchTermsFound.map((term) => (
-                            <Term hit key={term}>
-                              {term}
-                            </Term>
+                            <React.Fragment key={term}>
+                              <Term hit>{term}</Term>
+                              {reasonFor(decision, term) ? <span className="muted">{reasonFor(decision, term)}</span> : null}
+                            </React.Fragment>
                           ))}
                         </span>
                       ) : null}
@@ -103,7 +105,7 @@ export default function Check({ hub, go, canAsk }) {
             </ul>
           ) : null}
           <p className="hint">
-            Compared with {inForce.length} current decision{inForce.length === 1 ? '' : 's'}. This is a wording match on each decision&apos;s watch terms and text{canAsk ? '; the agent reads the meaning.' : '.'}
+            Compared with {inForce.length} current decision{inForce.length === 1 ? '' : 's'}. This compares names and words: each decision&apos;s watch terms, what it rejected, and other names for the same kind of thing{canAsk ? '; the agent reads the meaning.' : '.'}
           </p>
         </div>
       ) : null}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { events, realtime } from '@forge/bridge';
+import { reasonFor } from '../../../../src/engine/watch.js';
 import { askAgent, hubUrl, notify, openInNewTab, rovoEnabled, setSession } from '../api.js';
 import { change, edit, heardOfChange, useResolver } from '../store.js';
 import { Banner, Button, Icon, Mark, Skeleton, StateLozenge, StatusLozenge, Term, Via } from '../ui.jsx';
@@ -28,7 +29,7 @@ function summarise(tally) {
 
 function Item({ item, issue, canAsk, onCheck }) {
   const [open, setOpen] = useState(item.state === 'conflict' || item.state === 'flagged');
-  const { decision, via, state, check, signal } = item;
+  const { decision, via, state, check, signal, leaving } = item;
   const act = (verdict, explanation) => onCheck(decision, verdict, explanation);
 
   return (
@@ -58,7 +59,20 @@ function Item({ item, issue, canAsk, onCheck }) {
           ) : null}
           {signal.length && state !== 'clear' ? (
             <p className="p-signal">
-              This work item mentions {signal.map((term, index) => (<React.Fragment key={term}>{index ? ', ' : ''}<Term hit>{term}</Term></React.Fragment>))}, which this decision watches for.
+              This work item mentions{' '}
+              {signal.map((term, index) => (
+                <React.Fragment key={term}>
+                  {index ? ', ' : ''}
+                  <Term hit>{term}</Term>
+                  {reasonFor(decision, term) ? ` (${reasonFor(decision, term)})` : null}
+                </React.Fragment>
+              ))}
+              , which this decision watches for.
+            </p>
+          ) : null}
+          {leaving.length && state === 'applies' ? (
+            <p className="p-signal">
+              Not flagged: it mentions {leaving.map((term) => `“${term}”`).join(', ')}, but to move away from {leaving.length > 1 ? 'them' : 'it'}.
             </p>
           ) : null}
           {check?.explanation && check.source !== 'rule' ? (

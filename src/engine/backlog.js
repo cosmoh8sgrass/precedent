@@ -1,5 +1,5 @@
-import { findWatchTerms } from '../util/text.js';
 import { detectDecision, suggestTitle } from './detect.js';
+import { readText, searchTerms, signalOf } from './watch.js';
 
 // Words people use around a decision. Deliberately wider than what detectDecision accepts: Jira
 // only narrows down which work items to read, and the sentence itself is judged afterwards.
@@ -32,9 +32,12 @@ const phrase = (value) => `"\\"${String(value).replace(/["\\]/g, ' ').replace(/\
 
 const searchable = (terms) => terms.map((t) => String(t || '').trim()).filter((t) => /[\p{L}\p{N}]/u.test(t));
 
-/** Open work whose own text may mention one of the terms, or null when there is nothing to search for. */
-export function openWorkJql(terms) {
-  const wanted = searchable(terms || []);
+// Jira answers a search with this many alternatives without trouble. The terms someone chose come first.
+const SEARCHED_MAX = 40;
+
+/** Open work whose own text may run into a decision, or null when there is nothing to search for. */
+export function openWorkJql(decision) {
+  const wanted = searchable(searchTerms(decision, SEARCHED_MAX));
   if (!wanted.length) return null;
   const clauses = wanted.flatMap((term) => [`summary ~ ${phrase(term)}`, `description ~ ${phrase(term)}`]);
   return `statusCategory != Done AND (${clauses.join(' OR ')}) ORDER BY updated DESC`;
@@ -46,15 +49,15 @@ export function decisionTalkJql(projectId) {
 }
 
 /**
- * Of the work a search returned, what a new decision's watch terms really hit. Jira's search is
- * looser than the check that runs on new work (it matches word stems), so the same check decides
- * here. The work item a decision was recorded on is left out: that is where it was made.
+ * Of the work a search returned, what a decision really runs into. Jira's search is looser than the
+ * check that runs on new work (it matches word stems), so the same check decides here. The work item
+ * a decision was recorded on is left out: that is where it was made.
  */
-export function openWorkHits(issues, { watchTerms, anchors = [] }) {
-  const madeOn = new Set(anchors.filter((a) => a.kind === 'issue').map((a) => String(a.ref)));
+export function openWorkHits(issues, decision) {
+  const madeOn = new Set((decision.anchors || []).filter((a) => a.kind === 'issue').map((a) => String(a.ref)));
   return issues
     .filter((issue) => !madeOn.has(String(issue.id)))
-    .map((issue) => ({ ...issue, terms: findWatchTerms(`${issue.summary}\n${issue.description}`, watchTerms) }))
+    .map((issue) => ({ ...issue, terms: signalOf(decision, readText(issue.summary, issue.description)).terms }))
     .filter((issue) => issue.terms.length);
 }
 

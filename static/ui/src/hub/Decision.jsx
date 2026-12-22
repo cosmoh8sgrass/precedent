@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { askAgent, notify, openInNewTab, searchUrl } from '../api.js';
 import { change, edit, prefetch, useResolver } from '../store.js';
-import { AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Skeleton, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, usePeople } from '../ui.jsx';
+import { AlsoWatched, AnchorChip, Banner, Button, Icon, IssueLink, Lozenge, Person, Skeleton, StatusLozenge, Term, VerdictLozenge, ago, daysAgo, fullDate, usePeople } from '../ui.jsx';
 import { lineageOf } from '../../../../src/engine/lineage.js';
 import ReachMap from './ReachMap.jsx';
 
@@ -378,6 +378,7 @@ export default function Decision({ hub, id, go, canAsk }) {
             ) : (
               <p className="muted">None. Add some so new work that goes against this decision gets flagged.</p>
             )}
+            <AlsoWatched decision={decision} />
           </section>
 
           <Lineage lineage={lineage} current={decision} go={go} />

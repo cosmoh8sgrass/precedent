@@ -4,7 +4,9 @@ import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
 import { ACTIVE_STATUSES } from './engine/pressure.js';
 import { assessProposal } from './engine/proposal.js';
+import { relatedDecisions } from './engine/related.js';
 import { findDecisions } from './engine/search.js';
+import { describeTerms } from './engine/watch.js';
 import { canBrowse, getComments, getIssue, whoAmI } from './jira.js';
 import { InputError, createDecision, decisionDetail, recordCheck, resolveScope, supersedeDecision } from './decisions.js';
 import { truncate } from './util/text.js';
@@ -158,14 +160,15 @@ export async function getApplicableDecisions(payload, context) {
           const labels = { direct: 'recorded on this work item', parent: 'inherited from parent', blocker: 'inherited from a blocking item', linked: 'from a linked item', goal: 'inherited from goal', project: 'applies to the whole space', label: 'applies to label', component: 'applies to component', global: 'applies to everyone', watch: 'mentions watched term(s)', similar: 'similar wording', checked: 'a verdict was logged on this work item' };
           return `${labels[v.kind] || v.kind}${v.label && !['direct', 'global', 'checked'].includes(v.kind) ? ` ${v.label}` : ''}`;
         }),
-        watchTermsFound: item.signal,
+        watchTermsFound: describeTerms(item.decision, item.signal),
+        ...(item.leaving.length ? { mentionedToMoveAwayFrom: item.leaving } : {}),
         currentState: item.state,
         lastCheck: item.check ? { verdict: item.check.verdict, by: item.check.source, note: truncate(item.check.explanation, 200) } : null,
       })),
       guidance:
         'Read each decision statement against the work item as written. If the user asked about one decision, judge only that one. ' +
         'Otherwise report in detail only what matters: conflicts, every decision with watchTermsFound (whichever way it goes), and cases a person must decide; sum up the rest in one line. ' +
-        'watchTermsFound is a hint, not proof: read the description. Then call log-precedent-check once for each decision you reported as conflicting or complying.',
+        'watchTermsFound is a hint, not proof: read the description. mentionedToMoveAwayFrom lists words that appear because the work leaves that thing behind. Then call log-precedent-check once for each decision you reported as conflicting or complying.',
     };
   });
 }
@@ -195,7 +198,7 @@ export async function proposalReport({ proposal: raw, projectKey }, site) {
   const decisions = await repo.listDecisions({ statuses: ACTIVE_STATUSES });
   const found = assessProposal(proposal, decisions, { projectKey }).map(({ decision, watchTermsFound }) => ({
     ...brief(decision, site),
-    watchTermsFound,
+    watchTermsFound: describeTerms(decision, watchTermsFound),
     relevance: watchTermsFound.length ? 'likely conflict' : 'related',
   }));
   return {
@@ -249,7 +252,10 @@ export async function recordDecision(payload, context) {
         sourceIssue = null;
       }
     }
-    const { anchors, unresolved } = await resolveScope(payload.appliesTo, { asUser: access.asUser, viewer: access.viewer, fallbackIssue: sourceIssue });
+    const [{ anchors, unresolved }, current] = await Promise.all([
+      resolveScope(payload.appliesTo, { asUser: access.asUser, viewer: access.viewer, fallbackIssue: sourceIssue }),
+      repo.listDecisions({ statuses: ACTIVE_STATUSES }),
+    ]);
     const decision = await createDecision(
       {
         title: payload.title,
@@ -269,12 +275,14 @@ export async function recordDecision(payload, context) {
       actor
     );
     const openWork = await openWorkAfter(decision, actor, access);
+    const related = relatedDecisions(decision, current).map((match) => ({ key: match.decision.key, title: match.decision.title, statement: match.decision.statement, how: match.kind }));
     return {
       ok: true,
       recorded: brief(decision, site),
       scopeNotUnderstood: unresolved,
       openWorkToCheck: openWork,
-      guidance: `Tell the user the decision was recorded as ${decision.key} and give the link.${unresolved.length ? ' Mention the scope entries that could not be matched.' : ''}${openWorkGuidance(openWork, decision.key)}`,
+      relatedDecisions: related,
+      guidance: `Tell the user the decision was recorded as ${decision.key} and give the link.${unresolved.length ? ' Mention the scope entries that could not be matched.' : ''}${related.length ? ' Compare it with relatedDecisions: when one says the opposite or the same, name it, and offer to replace the older one so that only one of them holds.' : ''}${openWorkGuidance(openWork, decision.key)}`,
     };
   });
 }

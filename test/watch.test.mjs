@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { alsoWatched, describeTerms, readText, signalOf, stillWatches } from '../src/engine/watch.js';
+import { relatedDecisions } from '../src/engine/related.js';
+
+const decision = (rest) => ({ id: 1, key: 'PRC-1', title: '', statement: '', rationale: '', watchTerms: [], alternatives: [], tags: [], anchors: [], ...rest });
+const runsInto = (d, title, body = '') => signalOf(d, readText(title, body));
+
+const postgres = decision({
+  title: 'PostgreSQL is the only primary datastore',
+  statement: 'All state lives in PostgreSQL. No service may keep its primary data in a key-value store.',
+  watchTerms: ['mongodb'],
+  alternatives: [{ option: 'Neo4j', reason: '' }],
+});
+
+test('naming another product of a kind that was ruled out is noticed, and explained', () => {
+  const { terms } = runsInto(postgres, 'Move merchant profiles to Couchbase');
+  assert.deepEqual(terms, ['Couchbase']);
+  assert.deepEqual(describeTerms(postgres, terms), ['"Couchbase" (a document database like mongodb)']);
+});
+
+test('what a decision rejected or forbids counts, even when nobody typed it as a watch term', () => {
+  assert.deepEqual(runsInto(postgres, 'Store the referral tree in Neo4j').terms, ['Neo4j']);
+  assert.deepEqual(runsInto(postgres, 'Keep carts in DynamoDB').terms, ['DynamoDB']);
+});
+
+test('what a decision chose never counts against it', () => {
+  const chosen = decision({ title: 'BigQuery is our single warehouse', watchTerms: ['snowflake'] });
+  assert.deepEqual(runsInto(chosen, 'Load orders into BigQuery every hour').terms, []);
+  assert.deepEqual(runsInto(chosen, 'Load orders into ClickHouse every hour').terms, ['ClickHouse']);
+  assert.ok(!alsoWatched(chosen)[0].names.includes('bigquery'));
+  assert.deepEqual(runsInto(postgres, 'Tune Postgres autovacuum').terms, []);
+});
+
+test('work that moves away from something is not flagged for naming it', () => {
+  const noSdk = decision({ title: 'We run our own analytics', watchTerms: ['facebook sdk'] });
+  assert.deepEqual(runsInto(noSdk, 'Remove what is left of the Facebook SDK'), { terms: [], leaving: ['facebook sdk'] });
+  assert.deepEqual(runsInto(noSdk, 'Add the Facebook SDK to the app').terms, ['facebook sdk']);
+  assert.deepEqual(runsInto(noSdk, 'Drop the Facebook SDK into the app').terms, ['facebook sdk']);
+  assert.deepEqual(runsInto(noSdk, 'Replace our own events with the Facebook SDK').terms, ['facebook sdk']);
+});
+
+test('moving to what was decided is following the decision, moving away from it is not', () => {
+  const airflow = decision({ title: 'Scheduled jobs run in Airflow', watchTerms: ['cron'] });
+  assert.deepEqual(runsInto(airflow, 'Move the last cron jobs into Airflow').terms, []);
+  assert.deepEqual(runsInto(airflow, 'Move the nightly import from Airflow to cron').terms, ['cron']);
+});
+
+test('removing something the decision asks for is still flagged', () => {
+  const guests = decision({ title: 'Guest checkout is always there', statement: 'Shoppers pay with guest checkout.', watchTerms: ['guest checkout'] });
+  assert.deepEqual(runsInto(guests, 'Remove guest checkout from the basket').terms, ['guest checkout']);
+});
+
+test('a watched phrase is found with a word in between and in another form', () => {
+  const rule = decision({ watchTerms: ['skip sign-off', 'delete appointment'] });
+  assert.deepEqual(runsInto(rule, 'Skipping the final sign-off for copy changes').terms, ['skip sign-off']);
+  assert.deepEqual(runsInto(rule, 'Deletes old appointments at night').terms, ['delete appointment']);
+  assert.deepEqual(runsInto(rule, 'Delete the user. Each appointment stays.').terms, []);
+});
+
+test('a flag stands for as long as the decision would raise it', () => {
+  assert.ok(stillWatches(postgres, 'Couchbase'));
+  assert.ok(!stillWatches(decision({ watchTerms: ['wizard'] }), 'Couchbase'));
+});
+
+test('a new decision is compared with the ones it may contradict or repeat', () => {
+  const others = [postgres, decision({ id: 2, key: 'PRC-2', title: 'Release notes are written by support', statement: 'Support writes them every Friday.' })];
+  const kinds = (draft) => relatedDecisions(decision({ id: null, ...draft }), others).map((r) => [r.kind, r.decision.id]);
+  assert.deepEqual(kinds({ title: 'The catalogue moves to Couchbase', statement: 'From March it is stored there.' }), [['contradicts', 1]]);
+  assert.deepEqual(kinds({ title: 'No document store', statement: 'We do not use MongoDB.' }), []);
+  assert.deepEqual(kinds({ title: 'Office plants are watered on Monday', statement: 'By whoever is first.' }), []);
+});
