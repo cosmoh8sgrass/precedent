@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { decisionsInNotes } from '../../../../src/engine/notes.js';
 import { askAgent, notify } from '../api.js';
 import { change, edit, useResolver } from '../store.js';
 import { Banner, Button, Empty, Icon, IssueLink, Skeleton, ago, usePeople } from '../ui.jsx';
+import { startFrom } from './Editor.jsx';
 
 const SOURCE = { jira_comment: 'a comment on', jira_issue: 'the description of' };
 
@@ -64,7 +66,85 @@ function LookBack() {
   );
 }
 
-export default function Inbox({ go, canAsk }) {
+// Kept while the app is open, so that recording one decision does not lose the others.
+let pasted = '';
+
+/** Decisions that were never in Jira. The text is read in the browser and goes nowhere. */
+function FromNotes({ decisions, go }) {
+  const [text, setText] = useState(pasted);
+  const drafts = useMemo(() => decisionsInNotes(text), [text]);
+  const update = (value) => {
+    pasted = value;
+    setText(value);
+  };
+  const recorded = (draft) => decisions.find((d) => d.statement === draft.statement);
+
+  async function open(files) {
+    const texts = await Promise.all([...files].map((file) => file.text()));
+    update(texts.join('\n\n'));
+  }
+
+  return (
+    <div className="card notes">
+      <div className="look-back-text">
+        <strong>Bring in decisions from anywhere else</strong>
+        <small className="muted">Paste meeting notes, a Confluence page or a chat, or open decision records kept as files. The text stays in your browser; only what you record is saved.</small>
+      </div>
+      <textarea value={text} onChange={(event) => update(event.target.value)} rows={text ? 6 : 2} placeholder="Ana: we decided to keep card data out of our systems, because…" aria-label="Notes to look through" />
+      <div className="notes-foot">
+        <span role="status">
+          {drafts.length ? <strong>{plural(drafts.length, 'decision')} found</strong> : text.trim() ? <span className="muted">Nothing here reads like a decision yet.</span> : null}
+        </span>
+        <label className="btn btn-default file-button">
+          <Icon name="plus" />
+          Open files
+          <input
+            type="file"
+            multiple
+            accept=".md,.markdown,.txt,.adoc,.rst"
+            onChange={(event) => {
+              open(event.target.files);
+              event.target.value = '';
+            }}
+          />
+        </label>
+      </div>
+      {drafts.length ? (
+        <ul className="notes-found">
+          {drafts.map((draft) => {
+            const known = recorded(draft);
+            return (
+              <li key={draft.statement}>
+                <div>
+                  <strong>{draft.title}</strong>
+                  {draft.rationale ? <span className="muted">Why: {draft.rationale}</span> : null}
+                  {draft.alternatives.length ? <span className="muted">Instead of: {draft.alternatives.map((a) => a.option).join(', ')}</span> : null}
+                </div>
+                {known ? (
+                  <Button kind="subtle" icon="check" onClick={() => go(`/decision/${known.id}`)}>
+                    {known.key}
+                  </Button>
+                ) : (
+                  <Button
+                    icon="plus"
+                    onClick={() => {
+                      startFrom(draft);
+                      go('/new/inbox');
+                    }}
+                  >
+                    Record
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+export default function Inbox({ hub, go, canAsk }) {
   const { data, error, loading, reload } = useResolver('inbox.list');
   const nameOf = usePeople(data ? data.candidates.map((c) => c.author) : []);
 
@@ -91,6 +171,7 @@ export default function Inbox({ go, canAsk }) {
       </div>
 
       <LookBack />
+      <FromNotes decisions={hub.list.decisions} go={go} />
 
       {data.candidates.length ? (
         <ul className="cards">

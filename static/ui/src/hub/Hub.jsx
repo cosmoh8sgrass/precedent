@@ -30,7 +30,7 @@ function parseRoute(pathname) {
       view: 'new',
       tab: parts[1] === 'inbox' ? 'inbox' : 'decisions',
       issueKey: parts[1] === 'from' ? parts[2] : null,
-      candidateId: parts[1] === 'inbox' ? Number(parts[2]) : null,
+      candidateId: parts[1] === 'inbox' ? Number(parts[2]) || null : null,
     };
   }
   if (['check', 'inbox', 'insights', 'setup'].includes(parts[0])) return { view: parts[0], tab: parts[0] };
@@ -66,7 +66,7 @@ function Page({ route, ...shared }) {
     case 'supersede':
       return <Editor key={`${route.view}-${route.id}`} mode={route.view} id={route.id} {...shared} />;
     case 'new':
-      return <Editor key={`new-${route.issueKey}-${route.candidateId}`} mode="new" issueKey={route.issueKey} candidateId={route.candidateId} {...shared} />;
+      return <Editor key={`new-${route.issueKey}-${route.candidateId}`} mode="new" issueKey={route.issueKey} candidateId={route.candidateId} fromInbox={route.tab === 'inbox'} {...shared} />;
     case 'check':
       return <Check {...shared} />;
     case 'inbox':
@@ -94,7 +94,11 @@ export default function Hub() {
   useEffect(() => {
     rovoEnabled().then(setCanAsk, () => setCanAsk(false));
     const subscription = realtime.subscribeGlobal('decisions', heardOfChange);
-    return () => subscription.then((handle) => handle.unsubscribe());
+    window.addEventListener('focus', heardOfChange);
+    return () => {
+      window.removeEventListener('focus', heardOfChange);
+      subscription.then((handle) => handle.unsubscribe());
+    };
   }, []);
 
   useEffect(() => {

@@ -220,8 +220,14 @@ function Field({ label, hint, required, children }) {
   );
 }
 
-// What was typed for a new decision that turned out to replace an older one.
+// Text that was typed or read elsewhere and is waiting for this form to open. The id is the
+// decision it replaces, or null for a new one.
 let handedOver = null;
+
+/** Fills in the next new decision. */
+export const startFrom = (form) => {
+  handedOver = { id: null, form };
+};
 
 const HOW = { contradicts: 'may say the opposite', overlaps: 'covers the same subject' };
 
@@ -244,7 +250,7 @@ function Related({ related, onReplace }) {
   ));
 }
 
-export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAsk }) {
+export default function Editor({ hub, mode, id, issueKey, candidateId, fromInbox, go, canAsk }) {
   const [form, setForm] = useState(BLANK);
   const [origin, setOrigin] = useState(null);
   const [candidate, setCandidate] = useState(null);
@@ -289,7 +295,9 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAs
         const result = await call('scope.resolve', { text: issueKey });
         if (alive) setForm({ ...BLANK, decidedAt: today(), anchors: result.anchors.length ? result.anchors : BLANK.anchors });
       } else {
-        setForm({ ...BLANK, decidedAt: today() });
+        const written = handedOver?.id === null ? handedOver.form : {};
+        handedOver = null;
+        setForm({ ...BLANK, decidedAt: today(), ...written });
       }
     }
     prepare()
@@ -364,7 +372,7 @@ export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAs
   if (loading) return <Skeleton rows={6} className="skeleton-cards" />;
 
   const heading = mode === 'edit' ? `Edit ${origin?.key || 'decision'}` : mode === 'supersede' ? `Supersede ${origin?.key || 'decision'}` : 'Record a decision';
-  const back = mode === 'new' ? (candidate ? '/inbox' : '/') : `/decision/${id}`;
+  const back = mode === 'new' ? (fromInbox ? '/inbox' : '/') : `/decision/${id}`;
 
   return (
     <form className="editor" onSubmit={save}>

@@ -16,23 +16,20 @@ const PATTERNS = [
 // Questions and hypotheticals read like decisions to a regex but are the opposite.
 const NEGATIVE = /\?\s*$|\b(should we|shall we|have we decided|haven['’]t decided|not decided|undecided|need to decide|to be decided|tbd)\b/i;
 
-/**
- * Looks for the sentence in a comment or description that records a decision.
- * Returns { excerpt, pattern } or null. Deliberately conservative: a missed decision costs
- * nothing, while a noisy inbox gets ignored.
- */
-export function detectDecision(text) {
-  if (!text || text.length < 20) return null;
-  for (const sentence of splitSentences(text)) {
-    if (sentence.length < 20 || NEGATIVE.test(sentence)) continue;
-    for (const pattern of PATTERNS) {
-      if (pattern.regex.test(sentence)) {
-        return { excerpt: truncate(sentence, 600), pattern: pattern.name };
-      }
-    }
-  }
-  return null;
+/** Every sentence of a text that records a decision: [{ excerpt, pattern }]. */
+export function detectDecisions(text) {
+  return splitSentences(text).flatMap((sentence) => {
+    if (sentence.length < 20 || NEGATIVE.test(sentence)) return [];
+    const pattern = PATTERNS.find(({ regex }) => regex.test(sentence));
+    return pattern ? [{ excerpt: truncate(sentence, 600), pattern: pattern.name }] : [];
+  });
 }
+
+/**
+ * The first of them, or null. Deliberately conservative: a missed decision costs nothing, while a
+ * noisy inbox gets ignored.
+ */
+export const detectDecision = (text) => detectDecisions(text)[0] || null;
 
 // How a choice is announced in a chat, and what is left of it once it is a rule.
 const SAID = String.raw`^(?:we(?:['’]re| are|['’]ll| will)(?: be)?|let['’]s|(?:the )?team is)\s+`;
