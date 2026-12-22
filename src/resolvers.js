@@ -150,12 +150,17 @@ define('decisions.delete', async ({ id }) => ({ deleted: await removeDecision(re
 define('issue.evaluate', async ({ issueKey }, context) => {
   const target = issueKey || context.extension?.issue?.key;
   if (!target) throw new InputError('No work item in context.');
+  const issueId = context.extension?.issue?.id;
+  const stamp = issueId ? await repo.checkStamp(issueId) : null;
   const [evaluation, candidates] = await Promise.all([
     evaluateIssue({ issueIdOrKey: target, cloudId: context.cloudId, asUser: true }),
-    context.extension?.issue?.id ? repo.candidatesForIssue(context.extension.issue.id) : Promise.resolve([]),
+    issueId ? repo.candidatesForIssue(issueId) : Promise.resolve([]),
   ]);
-  return { ...evaluation, candidates };
+  return { ...evaluation, candidates, stamp };
 });
+
+// Asked every few seconds by an open panel, so it reads one row and nothing from Jira.
+define('issue.stamp', async (_payload, context) => ({ stamp: context.extension?.issue?.id ? await repo.checkStamp(context.extension.issue.id) : null }));
 
 define('issue.check', async ({ issueKey, decisionId, verdict, explanation }, context) => {
   const target = issueKey || context.extension?.issue?.key;

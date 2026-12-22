@@ -6,6 +6,8 @@ import { Banner, Button, Icon, Mark, Spinner, StateLozenge, StatusLozenge, Term,
 // Decisions that reach a work item through a relationship are the ones people do not expect, so
 // they are listed in full. Site-wide and space-wide decisions apply to everything and stay folded.
 const INHERITED = ['parent', 'blocker', 'goal', 'linked', 'component', 'label'];
+const LOOK_EVERY = 5000;
+const LOOK_FOR = 10 * 60000;
 const IN_FORCE = ['applies', 'acknowledged', 'clear'];
 const GROUPS = [
   { id: 'attention', title: 'Needs a decision from you', test: (item) => item.state === 'conflict' || item.state === 'flagged' },
@@ -171,6 +173,23 @@ export default function Panel() {
       subscription.then((handle) => handle.unsubscribe());
     };
   }, [reload]);
+
+  // The agent also works from the card and from the workflow, and Jira does not tell the page what
+  // it logged. While something is unsettled the panel looks for a while, so it never shows old news.
+  const unsettled = Boolean(data && data.tally.flagged + data.tally.conflict);
+  const stamp = data?.stamp;
+  useEffect(() => {
+    if (!unsettled) return undefined;
+    const started = Date.now();
+    const timer = setInterval(async () => {
+      if (Date.now() - started > LOOK_FOR) clearInterval(timer);
+      else if (!document.hidden) {
+        const now = await call('issue.stamp').catch(() => null);
+        if (now && now.stamp !== stamp) reload({ quiet: true });
+      }
+    }, LOOK_EVERY);
+    return () => clearInterval(timer);
+  }, [unsettled, stamp, reload]);
 
   if (loading) return <Spinner label="Checking recorded decisions" />;
   if (error) {

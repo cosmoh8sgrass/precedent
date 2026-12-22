@@ -323,6 +323,12 @@ export async function checksForIssues(issueIds) {
   return rows.map(toCheck);
 }
 
+/** Changes whenever something is logged on, or cleared from, a work item. */
+export async function checkStamp(issueId) {
+  const [row] = await query('SELECT COUNT(*) AS n, MAX(id) AS latest FROM checks WHERE issue_id = ?', [String(issueId)]);
+  return `${row?.n || 0}:${row?.latest || 0}`;
+}
+
 /** Work items ever checked, against the given decisions or against any. */
 export async function checkedIssueIds(decisionIds = null) {
   if (decisionIds && !decisionIds.length) return [];

@@ -149,7 +149,8 @@ const handlers = {
     decisions.splice(decisions.findIndex((d) => d.id === Number(id)), 1);
     return { deleted: true };
   },
-  'issue.evaluate': ({ issueKey }) => evaluate(issueKey || panelIssue),
+  'issue.evaluate': async ({ issueKey }) => ({ ...(await evaluate(issueKey || panelIssue)), stamp: String(checks.length) }),
+  'issue.stamp': () => ({ stamp: String(checks.length) }),
   'issue.check': ({ issueKey, decisionId, verdict, explanation }) => {
     const key = issueKey || panelIssue;
     checks.push({ id: checks.length + 1, decisionId: Number(decisionId), issueId: issues[key].id, issueKey: key, issueSummary: issues[key].summary, verdict, source: 'user', explanation, matchedTerms: [], actor: ME, createdAt: iso(0) });
