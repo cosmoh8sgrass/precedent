@@ -1,8 +1,3 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"></head><body>
-<div class="lines">
-<p>Teams decide things in comment threads.</p>
-<p class="dim">Then they forget them.</p>
-<p>Months later someone, or <em>some agent</em>, builds the thing you ruled out.</p>
-<p class="dim">Jira knows the work. It does not know “we have been here before”.</p>
-</div>
-</body></html>
+<div class="lines"><p data-s="0">Every team has had this meeting twice.</p><p data-s="1">The decision was made. <em>It is in a comment, on a closed ticket.</em></p></div>
+<script>const n=+new URLSearchParams(location.search).get("step");document.querySelectorAll("[data-s]").forEach(e=>{if(+e.dataset.s>n)e.classList.add("off")})</script></body></html>

@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+body { padding: 0 128px; justify-content: flex-start; padding-top: 44px; }
+.term { background: #0D0820; border: 1px solid #3B2F75; border-radius: 18px; box-shadow: 0 24px 60px rgba(7,4,15,.6); height: 908px; padding: 0 60px; font-family: 'Cascadia Code', Consolas, monospace; font-size: 31px; line-height: 1.5; color: #E9E4FB; }
+.bar { font-family: 'Segoe UI', sans-serif; font-size: 25px; color: #A79DCB; font-weight: 600; padding: 26px 0 22px; border-bottom: 1px solid #2A2050; margin-bottom: 34px; }
+.row { display: flex; gap: 24px; margin-bottom: 32px; }
+.row b { color: #BFB3FA; font-weight: 600; flex: 0 0 34px; }
+.dim { color: #A79DCB; font-size: 28px; }
+.dim i { font-style: normal; color: #E9E4FB; }
+.stop { background: #2A1626; border-left: 6px solid #F87168; border-radius: 10px; padding: 26px 34px; font-size: 34px; }
+.stop b { color: #FFB3AC; flex: none; }
+</style></head><body><div class="term"><div class="bar">A coding agent, connected to Precedent over MCP</div>
+<div class="row" data-s="0"><b>&gt;</b><span>Shopping carts are slow. Move them into a document database, one document per customer. Before you write any code, check the plan with precedent.</span></div>
+<div class="row" data-s="1"><b>●</b><span>precedent &middot; check-proposal<br><span class="dim">"Move shopping cart storage out of the current data store into a document database, with one document per customer ..."</span></span></div>
+<div class="row" data-s="2"><b>&nbsp;</b><span class="dim"><i>PRC-9</i> &nbsp;Keep one relational database as the system of record for every service<br>"No watch term matched. That is not a clearance ... Judge the proposal against each statement listed."</span></div>
+<div class="stop" data-s="3">The plan conflicts with <b>PRC-9</b>, which keeps one relational database as the system of record and allows a document store only as a cache, so I've written no code.</div></div>
+<script>const n=+new URLSearchParams(location.search).get("step");document.querySelectorAll("[data-s]").forEach(e=>{if(+e.dataset.s>n)e.classList.add("off")})</script></body></html>
