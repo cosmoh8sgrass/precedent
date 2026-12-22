@@ -250,7 +250,7 @@ export default function Decision({ id, go, canAsk }) {
         <Banner
           tone={openChecks.some((c) => c.verdict === 'conflicts') ? 'danger' : 'warning'}
           icon="conflict"
-          title={`${openChecks.length} work item${openChecks.length > 1 ? 's' : ''} may go against this decision`}
+          title={unjudged.length ? `${openChecks.length} work item${openChecks.length > 1 ? 's' : ''} may go against this decision` : openChecks.length > 1 ? `${openChecks.length} work items go against this decision` : '1 work item goes against this decision'}
           action={
             canAsk && unjudged.length ? (
               <Button icon="sparkle" onClick={() => onAsk(checkPrompt(decision, unjudged))}>
