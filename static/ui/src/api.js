@@ -9,11 +9,10 @@ export async function call(name, payload = {}) {
 
 let session = null;
 
-export function setSession(boot) {
-  session = boot;
+/** Where the app is installed and what it is called there. It comes with the first answer of every page. */
+export function setSession(next) {
+  session = next;
 }
-
-export const getSession = () => session;
 
 /** Opens Rovo chat on the Precedent agent with a prompt already sent. */
 export async function askAgent(prompt) {
@@ -33,7 +32,6 @@ export const issueUrl = (key) => `${session.siteUrl}/browse/${key}`;
 export const searchUrl = (jql) => `${session.siteUrl}/issues/?jql=${encodeURIComponent(jql)}`;
 
 export const openInNewTab = (url) => router.open(url);
-export const goTo = (url) => router.navigate(url);
 
 export function notify(title, type = 'success', description) {
   showFlag({ id: `precedent-${Date.now()}`, title, description, type, isAutoDismiss: true });

@@ -1,38 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { askAgent, call, notify } from '../api.js';
-import { Banner, Button, Empty, Icon, IssueLink, Spinner, ago, usePeople, useResolver } from '../ui.jsx';
+import React, { useState } from 'react';
+import { askAgent, notify } from '../api.js';
+import { change, edit, useResolver } from '../store.js';
+import { Banner, Button, Empty, Icon, IssueLink, Skeleton, ago, usePeople } from '../ui.jsx';
 
 const SOURCE = { jira_comment: 'a comment on', jira_issue: 'the description of' };
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Reads the discussions that were there before the app was. Without it the inbox starts out empty. */
-function LookBack({ onFound }) {
-  const [projects, setProjects] = useState(null);
-  const [projectId, setProjectId] = useState('');
+function LookBack() {
+  const { data } = useResolver('projects.list');
+  const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    Promise.all([call('projects.list'), call('sample.status').catch(() => ({}))]).then(
-      ([{ projects: list }, { scenario }]) => {
-        setProjects(list);
-        const preferred = list.find((p) => p.key === scenario?.project?.key) || list.find((p) => p.type === 'software') || list[0];
-        if (preferred) setProjectId(preferred.id);
-      },
-      () => setProjects([])
-    );
-  }, []);
+  const projects = data?.projects;
+  const projectId = chosen || data?.suggested || '';
 
   async function run() {
     setBusy(true);
     setError('');
     setResult(null);
     try {
-      const found = await call('inbox.lookBack', { projectId });
-      setResult(found);
-      if (found.added) await onFound();
+      setResult(await change('inbox.lookBack', { projectId }));
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -49,7 +40,7 @@ function LookBack({ onFound }) {
         <small className="muted">Reads the descriptions and comments of existing work in a space, and queues what reads like a decision.</small>
       </div>
       <div className="inline-form">
-        <select value={projectId} disabled={!projects || busy} onChange={(event) => setProjectId(event.target.value)} aria-label="Space to look through">
+        <select value={projectId} disabled={!projects || busy} onChange={(event) => setChosen(event.target.value)} aria-label="Space to look through">
           {(projects || []).map((project) => (
             <option key={project.id} value={project.id}>
               {project.name} ({project.key})
@@ -73,29 +64,22 @@ function LookBack({ onFound }) {
   );
 }
 
-export default function Inbox({ go, canAsk, setInboxCount }) {
+export default function Inbox({ go, canAsk }) {
   const { data, error, loading, reload } = useResolver('inbox.list');
-  const [busy, setBusy] = useState(null);
   const nameOf = usePeople(data ? data.candidates.map((c) => c.author) : []);
 
-  if (loading) return <Spinner label="Loading the inbox" />;
-  if (error) return <Banner tone="danger" icon="warning" title="Could not load the inbox" action={<Button onClick={() => reload()}>Retry</Button>}>{error}</Banner>;
-
-  async function foundMore() {
-    await reload({ quiet: true });
-    call('inbox.list').then(({ candidates }) => setInboxCount(candidates.length), () => {});
-  }
+  if (loading) return <Skeleton rows={3} className="skeleton-cards" />;
+  if (error) return <Banner tone="danger" icon="warning" title="Could not load the inbox" action={<Button onClick={reload}>Retry</Button>}>{error}</Banner>;
 
   async function dismiss(candidate) {
-    setBusy(candidate.id);
     try {
-      await call('inbox.resolve', { id: candidate.id, action: 'dismiss' });
-      setInboxCount((count) => Math.max(0, count - 1));
-      await reload({ quiet: true });
+      await change('inbox.resolve', { id: candidate.id, action: 'dismiss' }, () => {
+        const undoList = edit('inbox.list', undefined, ({ candidates }) => ({ candidates: candidates.filter((c) => c.id !== candidate.id) }));
+        const undoCount = edit('hub.load', undefined, (hub) => ({ ...hub, inbox: Math.max(0, hub.inbox - 1) }));
+        return () => [undoList, undoCount].forEach((undo) => undo());
+      });
     } catch (failure) {
       notify('Could not dismiss the suggestion', 'error', failure.message);
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -106,7 +90,7 @@ export default function Inbox({ go, canAsk, setInboxCount }) {
         <p>Teams decide things in comment threads and then lose them. Precedent reads new comments and work items for decision language and queues what it finds here. Nothing is recorded until a person confirms it.</p>
       </div>
 
-      <LookBack onFound={foundMore} />
+      <LookBack />
 
       {data.candidates.length ? (
         <ul className="cards">
@@ -130,7 +114,7 @@ export default function Inbox({ go, canAsk, setInboxCount }) {
                     Draft with Precedent
                   </Button>
                 ) : null}
-                <Button kind="subtle" busy={busy === candidate.id} onClick={() => dismiss(candidate)}>
+                <Button kind="subtle" onClick={() => dismiss(candidate)}>
                   Not a decision
                 </Button>
               </div>

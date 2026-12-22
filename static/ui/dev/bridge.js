@@ -50,12 +50,6 @@ const openWork = (terms) =>
     .map((issue) => ({ ...issue, status: 'To Do', statusCategory: 'new', terms: terms.filter((t) => issue.summary.toLowerCase().includes(t)) }))
     .filter((issue) => issue.terms.length);
 
-const counts = () => ({
-  decisions: decisions.reduce((acc, d) => ({ ...acc, [d.status]: (acc[d.status] || 0) + 1 }), {}),
-  inbox: candidates.filter((c) => c.status === 'new').length,
-  checks: checks.reduce((acc, c) => ({ ...acc, [c.verdict]: (acc[c.verdict] || 0) + 1 }), {}),
-});
-
 const brief = (d) => ({ id: d.id, key: d.key, title: d.title, status: d.status, decidedAt: d.decidedAt });
 
 function evaluate(issueKey) {
@@ -92,9 +86,18 @@ function evaluate(issueKey) {
   };
 }
 
+const session = () => ({
+  siteUrl: 'https://example.atlassian.net',
+  appId: 'app-id',
+  environmentId: 'env-id',
+  agent: { key: 'precedent-agent', name: 'Precedent' },
+  mcpUrl: 'https://mcp.atlassian.com/forge/da4192a5-dc2d-414c-bf1b-1081ff07d1a9',
+  settings,
+  connector: { connected: false },
+});
+
 const handlers = {
-  bootstrap: () => ({ me: ME, cloudId: 'cloud', siteUrl: 'https://example.atlassian.net', appId: 'app-id', environmentId: 'env-id', environmentType: 'DEVELOPMENT', moduleType, issue: null, project: null, agent: { key: 'precedent-agent', name: 'Precedent' }, mcpUrl: 'https://mcp.atlassian.com/forge/da4192a5-dc2d-414c-bf1b-1081ff07d1a9', counts: counts(), settings, connector: { connected: false } }),
-  'decisions.list': () => {
+  'hub.load': () => {
     const pressure = {};
     for (const check of checks) {
       const entry = (pressure[check.decisionId] ||= { open: 0, conflicts: 0, cleared: 0 });
@@ -102,17 +105,13 @@ const handlers = {
       else if (check.verdict === 'conflicts') entry.conflicts += 1;
       else entry.cleared += 1;
     }
-    return { decisions: [...decisions].sort((a, b) => (a.decidedAt < b.decidedAt ? 1 : -1)), counts: counts(), pressure };
+    return { session: session(), list: { decisions: [...decisions].sort((a, b) => (a.decidedAt < b.decidedAt ? 1 : -1)), pressure }, inbox: candidates.filter((c) => c.status === 'new').length };
   },
   'decisions.get': ({ id }) => {
     const decision = decisions.find((d) => d.id === Number(id));
     if (!decision) throw new Error('That decision no longer exists.');
     const earlier = decisions.filter((d) => d.supersededBy === decision.id).map(brief);
     const later = decision.supersededBy ? [brief(decisions.find((d) => d.id === decision.supersededBy))] : [];
-    const groups = decision.anchors.map((anchor) => ({
-      anchor,
-      items: anchor.kind === 'issue' ? Object.values(issues).map((i) => ({ ...i, status: 'To Do', statusCategory: 'new', relation: 'child' })) : anchor.kind === 'project' ? Object.values(issues).slice(0, 3).map((i) => ({ ...i, status: 'In Progress', statusCategory: 'indeterminate', relation: 'in this space' })) : [],
-    }));
     return {
       decision,
       lineage: { earlier, later },
@@ -121,8 +120,15 @@ const handlers = {
         ...checks.filter((c) => c.decisionId === decision.id).map((c) => ({ id: 100 + c.id, type: c.verdict === 'flagged' ? 'flagged' : 'checked', actor: c.actor, detail: { issueKey: c.issueKey, verdict: c.verdict, terms: ['nosql', 'document store'] }, createdAt: c.createdAt })),
         { id: 1, type: 'created', actor: ME, detail: earlier.length ? { supersedes: earlier[0].key } : { source: 'sample' }, createdAt: decision.createdAt },
       ],
-      reach: { source: 'teamwork-graph', groups },
     };
+  },
+  'decisions.reach': ({ id }) => {
+    const decision = decisions.find((d) => d.id === Number(id));
+    const groups = decision.anchors.map((anchor) => ({
+      anchor,
+      items: anchor.kind === 'issue' ? Object.values(issues).map((i) => ({ ...i, status: 'To Do', statusCategory: 'new', relation: 'child' })) : anchor.kind === 'project' ? Object.values(issues).slice(0, 3).map((i) => ({ ...i, status: 'In Progress', statusCategory: 'indeterminate', relation: 'in this space' })) : [],
+    }));
+    return { source: 'teamwork-graph', groups };
   },
   'openWork.preview': ({ watchTerms }) => ({ issues: openWork(watchTerms) }),
   'openWork.check': ({ id }) => ({ found: openWork(decisions.find((d) => d.id === Number(id)).watchTerms).length, flagged: 0 }),
@@ -149,8 +155,7 @@ const handlers = {
     decisions.splice(decisions.findIndex((d) => d.id === Number(id)), 1);
     return { deleted: true };
   },
-  'issue.evaluate': async ({ issueKey }) => ({ ...(await evaluate(issueKey || panelIssue)), stamp: String(checks.length) }),
-  'issue.stamp': () => ({ stamp: String(checks.length) }),
+  'panel.load': () => ({ session: session(), ...evaluate(panelIssue) }),
   'issue.check': ({ issueKey, decisionId, verdict, explanation }) => {
     const key = issueKey || panelIssue;
     checks.push({ id: checks.length + 1, decisionId: Number(decisionId), issueId: issues[key].id, issueKey: key, issueSummary: issues[key].summary, verdict, source: 'user', explanation, matchedTerms: [], actor: ME, createdAt: iso(0) });
@@ -179,7 +184,7 @@ const handlers = {
     const open = checks.filter((c) => ['flagged', 'conflicts'].includes(c.verdict));
     const named = (c) => ({ ...c, decisionKey: byId.get(c.decisionId).key, decisionTitle: byId.get(c.decisionId).title });
     return {
-      counts: counts(),
+      inForce: decisions.filter((d) => d.status === 'accepted').length,
       reviewDue: decisions.filter((d) => d.reviewDue).map((d) => ({ id: d.id, key: d.key, title: d.title, reviewBy: d.reviewBy })),
       contested: [1, 2, 3].map((id, index) => ({ id, key: byId.get(id).key, title: byId.get(id).title, hits: 3 - index })),
       openFlags: open.map(named),
@@ -191,11 +196,10 @@ const handlers = {
   'settings.save': ({ settings: patch }) => (settings = { ...settings, ...patch }),
   'graph.status': () => ({ connector: { connected: true, name: 'Precedent', lastSyncAt: iso(0.1), lastSyncCount: 7, lastError: null }, apiReachable: true }),
   'graph.sync': () => ({ result: { pushed: decisions.length, connected: true, error: null }, connector: { connected: true, lastSyncAt: iso(0), lastSyncCount: decisions.length } }),
-  'projects.list': () => ({ projects: [{ id: '10001', key: 'TD', name: 'Tally Dev', type: 'software' }, { id: '10002', key: 'PLAT', name: 'Platform', type: 'software' }] }),
+  'projects.list': () => ({ suggested: '10001', scenario: null, projects: [{ id: '10001', key: 'TD', name: 'Tally Dev', type: 'software' }, { id: '10002', key: 'PLAT', name: 'Platform', type: 'software' }] }),
   'scope.resolve': ({ text }) => (issues[text.toUpperCase()] ? { anchors: [{ kind: 'issue', ref: issues[text.toUpperCase()].id, label: text.toUpperCase() }], unresolved: [] } : { anchors: [], unresolved: [text] }),
   'people.lookup': ({ ids }) => ({ people: Object.fromEntries(ids.map((id) => [id, { name: 'Cosmo', avatar: null }])) }),
   'sample.load': () => ({ project: { key: 'TD', name: 'Tally Dev' }, decisions: 7, issues: { epic: 'TD-41', savedCards: 'TD-42', sessionStore: 'TD-43', analytics: 'TD-44', stepper: 'TD-45', confirmation: 'TD-46' } }),
-  'sample.status': () => ({ scenario: null }),
   'sample.clear': () => ({ removed: 7 }),
 };
 
@@ -215,7 +219,7 @@ window.addEventListener('hashchange', () => listeners.forEach((listener) => list
 export const view = {
   // The bridge loads Atlassian's own tokens. `?theme=dark` shows the page as it looks in a dark Jira.
   theme: { enable: () => setGlobalTheme({ colorMode: query.get('theme') || 'light' }).then(() => { document.body.style.background = 'var(--ds-surface)'; }) },
-  getContext: async () => ({ extension: { type: moduleType } }),
+  getContext: async () => ({ accountId: ME, cloudId: 'dev', extension: { type: moduleType, issue: issues[panelIssue] } }),
   createHistory: async () => ({
     location: { pathname: hashPath() },
     push: (to) => {
@@ -239,5 +243,7 @@ export const rovo = {
 };
 
 export const events = { on: async () => ({ unsubscribe: () => {} }) };
+
+export const realtime = { subscribeGlobal: async () => ({ unsubscribe: () => {} }) };
 
 export const showFlag = (flag) => console.info('flag', flag.title);

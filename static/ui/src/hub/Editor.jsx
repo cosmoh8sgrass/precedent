@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { askAgent, call, notify } from '../api.js';
-import { AnchorChip, Banner, Button, Icon, IssueLink, Spinner, Term } from '../ui.jsx';
+import { change, peek, read, useResolver } from '../store.js';
+import { AnchorChip, Banner, Button, Icon, IssueLink, Skeleton, Term } from '../ui.jsx';
 
 const EVERYONE = { kind: 'global', ref: '*', label: 'Everyone' };
 const BLANK = { title: '', statement: '', rationale: '', alternatives: [], consequences: '', watchTerms: [], anchors: [EVERYONE], status: 'accepted', reviewBy: '', decidedAt: '' };
@@ -61,13 +62,9 @@ function TermInput({ terms, onChange }) {
 }
 
 function ScopePicker({ anchors, onChange, draft, setDraft }) {
-  const [projects, setProjects] = useState([]);
+  const projects = useResolver('projects.list').data?.projects || [];
   const [problem, setProblem] = useState('');
   const [resolving, setResolving] = useState(false);
-
-  useEffect(() => {
-    call('projects.list').then(({ projects: list }) => setProjects(list), () => setProjects([]));
-  }, []);
 
   const add = (extra) => onChange([...anchors, ...extra.filter((a) => !anchors.some((b) => sameAnchor(a, b)))]);
   const everyone = anchors.some((a) => a.kind === 'global');
@@ -219,7 +216,7 @@ function Field({ label, hint, required, children }) {
   );
 }
 
-export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, boot, setInboxCount }) {
+export default function Editor({ hub, mode, id, issueKey, candidateId, go, canAsk }) {
   const [form, setForm] = useState(BLANK);
   const [origin, setOrigin] = useState(null);
   const [candidate, setCandidate] = useState(null);
@@ -234,7 +231,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, bo
     let alive = true;
     async function prepare() {
       if (mode === 'edit' || mode === 'supersede') {
-        const { decision } = await call('decisions.get', { id });
+        const { decision } = await read('decisions.get', { id });
         if (!alive) return;
         setOrigin(decision);
         const anchors = decision.anchors.map(({ kind, ref, label }) => ({ kind, ref, label }));
@@ -245,8 +242,8 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, bo
           setForm({ ...BLANK, decidedAt: today(), title: decision.title, statement: decision.statement, watchTerms: decision.watchTerms, anchors });
         }
       } else if (candidateId) {
-        const { candidates } = await call('inbox.list');
-        const found = candidates.find((c) => c.id === candidateId);
+        const waiting = (list) => list?.candidates.find((c) => c.id === candidateId);
+        const found = waiting(peek('inbox.list')) || waiting(await read('inbox.list'));
         if (!alive) return;
         if (!found) throw new Error('That suggestion is no longer in the inbox.');
         setCandidate(found);
@@ -311,11 +308,10 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, bo
     if (mode !== 'supersede') decision.status = form.status;
     try {
       let result;
-      if (mode === 'supersede') result = await call('decisions.supersede', { id, decision });
-      else if (candidate) result = await call('inbox.resolve', { id: candidate.id, action: 'record', decision });
-      else result = await call('decisions.save', { id: mode === 'edit' ? id : undefined, decision });
+      if (mode === 'supersede') result = await change('decisions.supersede', { id, decision });
+      else if (candidate) result = await change('inbox.resolve', { id: candidate.id, action: 'record', decision });
+      else result = await change('decisions.save', { id: mode === 'edit' ? id : undefined, decision });
       const { decision: saved, flagged } = result;
-      if (candidate) setInboxCount((count) => Math.max(0, count - 1));
       const title = mode === 'supersede' ? `${saved.key} now replaces ${origin.key}` : `${saved.key} ${mode === 'edit' ? 'updated' : 'recorded'}`;
       notify(title, 'success', flagged ? `${flagged} open work item${flagged > 1 ? 's' : ''} flagged for review.` : undefined);
       go(`/decision/${saved.id}`);
@@ -325,7 +321,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, bo
     }
   }
 
-  if (loading) return <Spinner label="Preparing the form" />;
+  if (loading) return <Skeleton rows={6} className="skeleton-cards" />;
 
   const heading = mode === 'edit' ? `Edit ${origin?.key || 'decision'}` : mode === 'supersede' ? `Supersede ${origin?.key || 'decision'}` : 'Record a decision';
   const back = mode === 'new' ? (candidate ? '/inbox' : '/') : `/decision/${id}`;
@@ -409,7 +405,7 @@ export default function Editor({ mode, id, issueKey, candidateId, go, canAsk, bo
             <span className="field-hint">Words that mean someone may be about to go against this. Work that mentions one is flagged the moment it is created.</span>
             <TermInput terms={form.watchTerms} onChange={(watchTerms) => set({ watchTerms })} />
             {form.watchTerms.length === 0 ? <span className="field-hint">Without watch terms, this decision is shown on work but never raises a flag.</span> : null}
-            <OpenWork watchTerms={form.watchTerms} anchors={form.anchors} onSave={boot.settings.autoFlag && form.status !== 'retired'} />
+            <OpenWork watchTerms={form.watchTerms} anchors={form.anchors} onSave={hub.session.settings.autoFlag && form.status !== 'retired'} />
           </div>
 
           {mode !== 'supersede' ? (

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { askAgent, call, issueUrl, openInNewTab } from './api.js';
+import React, { useEffect, useState } from 'react';
+import { call, issueUrl, openInNewTab } from './api.js';
+import { peek, put } from './store.js';
 
 const ICONS = {
   plus: <path d="M8 3v10M3 8h10" />,
@@ -239,71 +240,30 @@ export function Banner({ tone = 'info', icon, title, children, action }) {
   );
 }
 
-/** Loads data from a resolver and keeps loading / error / reload in one place. */
-export function useResolver(name, payload, deps = []) {
-  const [state, setState] = useState({ data: null, error: null, loading: true });
-  const request = useRef(0);
-  const load = useCallback(
-    async ({ quiet = false } = {}) => {
-      const id = ++request.current;
-      if (!quiet) setState((s) => ({ ...s, loading: true, error: null }));
-      try {
-        const data = await call(name, payload);
-        if (id === request.current) setState({ data, error: null, loading: false });
-      } catch (error) {
-        if (id !== request.current) return;
-        // A background refresh that fails leaves what is already on screen alone.
-        setState((s) => (quiet && s.data ? { ...s, loading: false } : { data: null, error: error.message, loading: false }));
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [name, ...deps]
-  );
-  useEffect(() => {
-    load();
-  }, [load]);
-  return { ...state, reload: load };
-}
+/** The outline of what is about to appear, for the first visit to a page. */
+export const Skeleton = ({ rows = 3, className = '' }) => (
+  <div className={`skeleton ${className}`} role="status" aria-label="Loading">
+    {Array.from({ length: rows }, (_, index) => (
+      <span key={index} className="skeleton-row" />
+    ))}
+  </div>
+);
 
-const WATCH_FOR = 180000;
-const WATCH_EVERY = 5000;
+const UNKNOWN = { name: 'Unknown person', avatar: null };
+const people = () => peek('people') || {};
 
-/**
- * Hands a prompt to the agent, then looks for what it recorded. The agent writes its verdicts to
- * Precedent, which Jira does not announce to the page, so the page checks for a few minutes.
- */
-export function useAskAndWatch(reload) {
-  const watching = useRef(null);
-  useEffect(() => () => clearInterval(watching.current), []);
-  return useCallback(
-    (prompt) => {
-      askAgent(prompt);
-      clearInterval(watching.current);
-      const started = Date.now();
-      watching.current = setInterval(() => {
-        if (Date.now() - started > WATCH_FOR) clearInterval(watching.current);
-        else reload({ quiet: true });
-      }, WATCH_EVERY);
-    },
-    [reload]
-  );
-}
-
-const peopleCache = new Map();
-
-/** Resolves account ids to display names, once per id for the life of the page. */
+/** Resolves account ids to display names, once per person. */
 export function usePeople(ids) {
-  const wanted = [...new Set((ids || []).filter(Boolean))].sort();
-  const signature = wanted.join(',');
-  const [, bump] = useState(0);
+  const missing = [...new Set((ids || []).filter((id) => id && !people()[id]))].sort();
+  const signature = missing.join(',');
+  const [, redraw] = useState(0);
   useEffect(() => {
-    const missing = wanted.filter((id) => !peopleCache.has(id));
-    if (!missing.length) return;
+    if (!missing.length) return undefined;
     let alive = true;
     call('people.lookup', { ids: missing })
-      .then(({ people }) => {
-        for (const id of missing) peopleCache.set(id, people[id] || { name: 'Unknown person', avatar: null });
-        if (alive) bump((n) => n + 1);
+      .then(({ people: found }) => {
+        put('people', undefined, { ...people(), ...Object.fromEntries(missing.map((id) => [id, found[id] || UNKNOWN])) });
+        if (alive) redraw((n) => n + 1);
       })
       .catch(() => {
         // Names are decoration; the page stays usable when the lookup fails.
@@ -313,11 +273,11 @@ export function usePeople(ids) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
-  return (id) => peopleCache.get(id)?.name || (id ? 'Someone' : 'Precedent');
+  return (id) => people()[id]?.name || (id ? 'Someone' : 'Precedent');
 }
 
 export function Person({ id, nameOf }) {
-  const person = peopleCache.get(id);
+  const person = people()[id];
   return (
     <span className="person">
       {person?.avatar ? <img src={person.avatar} alt="" /> : <span className="person-dot" />}

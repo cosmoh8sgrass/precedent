@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { view } from '@forge/bridge';
-import { askAgent, rovoEnabled } from '../api.js';
-import { Button, Icon, Mark } from '../ui.jsx';
+import { realtime, view } from '@forge/bridge';
+import { askAgent, rovoEnabled, setSession } from '../api.js';
+import { heardOfChange, prefetch, useResolver } from '../store.js';
+import { Banner, Button, Icon, Mark, Skeleton } from '../ui.jsx';
 import Check from './Check.jsx';
 import Decisions from './Decisions.jsx';
 import Decision from './Decision.jsx';
@@ -57,24 +58,57 @@ function useRoute() {
   return { pathname, go };
 }
 
-export default function Hub({ boot }) {
+function Page({ route, ...shared }) {
+  switch (route.view) {
+    case 'decision':
+      return <Decision key={route.id} id={route.id} {...shared} />;
+    case 'edit':
+    case 'supersede':
+      return <Editor key={`${route.view}-${route.id}`} mode={route.view} id={route.id} {...shared} />;
+    case 'new':
+      return <Editor key={`new-${route.issueKey}-${route.candidateId}`} mode="new" issueKey={route.issueKey} candidateId={route.candidateId} {...shared} />;
+    case 'check':
+      return <Check {...shared} />;
+    case 'inbox':
+      return <Inbox {...shared} />;
+    case 'insights':
+      return <Insights {...shared} />;
+    case 'setup':
+      return <Setup {...shared} />;
+    default:
+      return <Decisions {...shared} />;
+  }
+}
+
+// Pages people open next. They are read while nobody is waiting, so opening them takes no time.
+const NEXT_UP = ['insights', 'inbox.list', 'projects.list'];
+
+export default function Hub() {
   const { pathname, go } = useRoute();
-  const [inboxCount, setInboxCount] = useState(boot.counts.inbox);
+  const { data, error, reload } = useResolver('hub.load');
   // null until the bridge answers, so nothing claims Rovo is off while the answer is still on its way
   const [canAsk, setCanAsk] = useState(null);
   const route = useMemo(() => parseRoute(pathname), [pathname]);
+  const ready = Boolean(data);
 
   useEffect(() => {
     rovoEnabled().then(setCanAsk, () => setCanAsk(false));
+    const subscription = realtime.subscribeGlobal('decisions', heardOfChange);
+    return () => subscription.then((handle) => handle.unsubscribe());
   }, []);
+
+  useEffect(() => {
+    if (ready) NEXT_UP.forEach((name) => prefetch(name));
+  }, [ready]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
 
   if (pathname === null) return null;
+  if (data) setSession(data.session);
 
-  const shared = { boot, go, canAsk, setInboxCount };
+  const shared = { hub: data, go, canAsk };
 
   return (
     <div className="hub">
@@ -103,20 +137,19 @@ export default function Hub({ boot }) {
           <button key={tab.id} type="button" className={`tab ${route.tab === tab.id ? 'tab-on' : ''}`} onClick={() => go(tab.path)} aria-current={route.tab === tab.id ? 'page' : undefined}>
             <Icon name={tab.icon} />
             {tab.label}
-            {tab.id === 'inbox' && inboxCount > 0 ? <span className="count">{inboxCount}</span> : null}
+            {tab.id === 'inbox' && data?.inbox > 0 ? <span className="count">{data.inbox}</span> : null}
           </button>
         ))}
       </nav>
 
       <main className="hub-main">
-        {route.view === 'decisions' ? <Decisions {...shared} /> : null}
-        {route.view === 'decision' ? <Decision key={route.id} id={route.id} {...shared} /> : null}
-        {route.view === 'edit' || route.view === 'supersede' ? <Editor key={`${route.view}-${route.id}`} mode={route.view} id={route.id} {...shared} /> : null}
-        {route.view === 'new' ? <Editor key={`new-${route.issueKey}-${route.candidateId}`} mode="new" issueKey={route.issueKey} candidateId={route.candidateId} {...shared} /> : null}
-        {route.view === 'check' ? <Check {...shared} /> : null}
-        {route.view === 'inbox' ? <Inbox {...shared} /> : null}
-        {route.view === 'insights' ? <Insights {...shared} /> : null}
-        {route.view === 'setup' ? <Setup {...shared} /> : null}
+        {data ? <Page route={route} {...shared} /> : null}
+        {!data && error ? (
+          <Banner tone="danger" icon="warning" title="Precedent could not load" action={<Button onClick={reload}>Try again</Button>}>
+            {error}
+          </Banner>
+        ) : null}
+        {!data && !error ? <Skeleton rows={6} className="skeleton-list" /> : null}
       </main>
     </div>
   );

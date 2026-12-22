@@ -1,4 +1,5 @@
-import { ACTIVE_STATUSES } from '../db/repo.js';
+/** A proposal counts: it is the likely direction, and work can already run into it. */
+export const ACTIVE_STATUSES = ['accepted', 'proposed'];
 
 /**
  * Where each work item stands against each decision: the newest check per pair.

@@ -3,7 +3,6 @@ import { kvs } from '@forge/kvs';
 import { ensureSchema } from './schema.js';
 import { parseJson } from '../util/text.js';
 
-export const ACTIVE_STATUSES = ['accepted', 'proposed'];
 export const KEY_PREFIX = 'PRC';
 
 export const decisionKey = (id) => `${KEY_PREFIX}-${id}`;
@@ -346,9 +345,7 @@ export async function insertFlags(checks) {
 /** One flag. True only for the run that actually recorded it, so one flag means one notification. */
 export const insertFlagOnce = async (check) => (await insertFlags([check])) === 1;
 
-/** Removes the automatic flag of one decision on one work item, and nothing anyone decided. */
-export const deleteFlag = (decisionId, issueId) => deleteFlags([{ decisionId, issueId }]);
-
+/** Removes the automatic flags of these decisions on these work items, and nothing anyone decided. */
 export async function deleteFlags(pairs) {
   if (!pairs.length) return;
   const keys = pairs.map((pair) => flagKey(pair.decisionId, pair.issueId));
@@ -356,8 +353,7 @@ export async function deleteFlags(pairs) {
 }
 
 /**
- * Latest check per decision for one issue, and a stamp that changes whenever something is logged
- * on, or cleared from, the work item: { latest: { [decisionId]: check }, stamp }.
+ * Latest check per decision for one issue: { [decisionId]: check }.
  * Ordered by time, not id: the database hands out ids in blocks per server, so a newer row can
  * carry a lower id than an older one.
  */
@@ -365,10 +361,8 @@ export async function latestChecksForIssue(issueId) {
   const rows = await query('SELECT * FROM checks WHERE issue_id = ? ORDER BY created_at ASC, id ASC', [String(issueId)]);
   const latest = {};
   for (const row of rows) latest[row.decision_id] = toCheck(row);
-  return { latest, stamp: stampOf(rows.length, rows.reduce((highest, row) => Math.max(highest, row.id), 0)) };
+  return latest;
 }
-
-const stampOf = (count, highest) => `${count || 0}:${highest || 0}`;
 
 export async function checksForDecision(decisionId, limit = 50) {
   const rows = await query(`SELECT * FROM checks WHERE decision_id = ? ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`, [decisionId]);
@@ -384,12 +378,6 @@ export async function checksForIssues(issueIds) {
     issueIds.map(String)
   );
   return rows.map((row) => ({ ...toCheck(row), decision: { id: row.decision_id, key: decisionKey(row.decision_id), status: row.decision_status } }));
-}
-
-/** The stamp alone, for a panel asking whether anything changed since it was drawn. */
-export async function checkStamp(issueId) {
-  const [row] = await query('SELECT COUNT(*) AS n, MAX(id) AS latest FROM checks WHERE issue_id = ?', [String(issueId)]);
-  return stampOf(row?.n, row?.latest);
 }
 
 /** Work items ever checked, against the given decisions or against any. */

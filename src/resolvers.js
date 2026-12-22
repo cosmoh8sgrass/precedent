@@ -1,5 +1,4 @@
 import Resolver from '@forge/resolver';
-import { proposalReport } from './actions.js';
 import { afterSave, findPastDecisions, flagOpenWork, openWorkMentioning } from './backlog.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
@@ -21,7 +20,7 @@ import {
   supersedeDecision,
 } from './decisions.js';
 import { loadSampleData, clearSampleData, listWritableProjects, sampleScenario } from './seed.js';
-import { AGENT_KEY, AGENT_NAME, appIds, getSettings, getSite, rememberSite, saveSettings } from './site.js';
+import { AGENT_KEY, AGENT_NAME, appIds, getSettings, rememberSite, saveSettings } from './site.js';
 
 const resolver = new Resolver();
 
@@ -109,8 +108,6 @@ define('hub.load', async (_payload, context) => {
   return { session: session(context, { settings, connector }), list, inbox };
 });
 
-define('decisions.list', decisionList);
-
 define('decisions.get', async ({ id }) => {
   const detail = await decisionDetail(requireId(id));
   if (!detail) throw new InputError('That decision no longer exists.');
@@ -166,9 +163,6 @@ define('panel.load', async (_payload, context) => {
   ]);
   return { session: session(context, { settings }), ...evaluation, candidates };
 });
-
-// Asked by a panel that comes back into view, so it reads one row and nothing from Jira.
-define('issue.stamp', async (_payload, context) => ({ stamp: context.extension?.issue?.id ? await repo.checkStamp(context.extension.issue.id) : null }));
 
 define('issue.check', async ({ issueKey, decisionId, verdict, explanation }, context) => {
   const target = issueKey || context.extension?.issue?.key;
@@ -248,8 +242,6 @@ define('insights', async () => {
   };
 });
 
-define('plan.check', async ({ proposal }) => proposalReport({ proposal }, await getSite()));
-
 define('settings.save', async ({ settings }) => saveSettings(settings));
 
 define('graph.status', async () => {
@@ -263,11 +255,14 @@ define('scope.resolve', async ({ text }) => resolveScope(text, { asUser: true })
 
 define('people.lookup', async ({ ids }) => ({ people: await getUsers(Array.isArray(ids) ? ids.map(String) : []) }));
 
-define('projects.list', async () => ({ projects: await listWritableProjects() }));
+/** Spaces to choose from, with the one to offer first: where the sample scenario lives, or where the person worked last. */
+define('projects.list', async () => {
+  const [projects, scenario] = await Promise.all([listWritableProjects(), sampleScenario()]);
+  const suggested = projects.find((p) => p.key === scenario?.project?.key) || projects.find((p) => p.type === 'software') || projects[0];
+  return { projects, suggested: suggested?.id || null, scenario };
+});
 
 define('sample.load', async ({ projectKey }, context) => loadSampleData({ projectKey, actor: context.accountId, cloudId: context.cloudId }));
-
-define('sample.status', async () => ({ scenario: await sampleScenario() }));
 
 define('sample.clear', async () => clearSampleData());
 

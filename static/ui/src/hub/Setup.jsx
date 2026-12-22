@@ -1,48 +1,35 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { askAgent, call, notify, openInNewTab, searchUrl } from '../api.js';
-import { Banner, Button, Icon, IssueLink, Lozenge, Spinner, Toggle, ago, useResolver } from '../ui.jsx';
+import React, { useRef, useState } from 'react';
+import { askAgent, notify, openInNewTab, searchUrl } from '../api.js';
+import { change, edit, useResolver } from '../store.js';
+import { Banner, Button, Icon, IssueLink, Lozenge, Skeleton, Toggle, ago } from '../ui.jsx';
 
 const STARTERS = ['Does moving checkout sessions to a NoSQL document store go against anything we decided?', 'Which decisions are overdue for review?', 'Draft a decision record from the discussion on this work item.'];
 
-function SampleData({ go, setInboxCount }) {
-  const [projects, setProjects] = useState(null);
-  const [projectKey, setProjectKey] = useState('');
+function SampleData({ go }) {
+  const { data, error: unavailable } = useResolver('projects.list');
+  const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(null);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState('');
+  const [failed, setFailed] = useState('');
 
-  useEffect(() => {
-    // The scenario's own space is preselected when there is one, so re-creating it lands in the same place.
-    Promise.all([call('projects.list'), call('sample.status').catch(() => ({}))]).then(
-      ([{ projects: list }, { scenario }]) => {
-        setProjects(list);
-        const preferred = list.find((p) => p.key === scenario?.project?.key) || list.find((p) => p.type === 'software') || list[0];
-        if (preferred) setProjectKey(preferred.key);
-        if (scenario) setResult((current) => current || scenario);
-      },
-      (failure) => {
-        setProjects([]);
-        setError(failure.message);
-      }
-    );
-  }, []);
+  const projects = data?.projects;
+  // The scenario's own space is preselected when there is one, so re-creating it lands in the same place.
+  const projectKey = chosen || projects?.find((p) => p.id === data.suggested)?.key || '';
+  const result = data?.scenario;
+  const error = failed || unavailable;
 
   async function run(action) {
     setBusy(action);
-    setError('');
+    setFailed('');
     try {
       if (action === 'load') {
-        setResult(await call('sample.load', { projectKey }));
+        await change('sample.load', { projectKey });
         notify('Sample scenario created');
       } else {
-        const { removed } = await call('sample.clear');
-        setResult(null);
+        const { removed } = await change('sample.clear');
         notify(`Removed ${removed} sample decision${removed === 1 ? '' : 's'}`);
       }
-      // Both actions change what is waiting in the inbox.
-      call('inbox.list').then(({ candidates }) => setInboxCount(candidates.length), () => {});
     } catch (failure) {
-      setError(failure.message);
+      setFailed(failure.message);
     } finally {
       setBusy(null);
     }
@@ -62,11 +49,11 @@ function SampleData({ go, setInboxCount }) {
           {error}
         </Banner>
       ) : null}
-      {projects === null ? (
-        <Spinner />
+      {!projects ? (
+        error ? null : <Skeleton rows={1} />
       ) : projects.length ? (
         <div className="inline-form">
-          <select value={projectKey} onChange={(event) => setProjectKey(event.target.value)} aria-label="Space for the sample work">
+          <select value={projectKey} onChange={(event) => setChosen(event.target.value)} aria-label="Space for the sample work">
             {projects.map((project) => (
               <option key={project.id} value={project.key}>
                 {project.name} ({project.key})
@@ -136,9 +123,8 @@ function Graph() {
     setSyncing(true);
     setSyncNote('');
     try {
-      const { result } = await call('graph.sync');
+      const { result } = await change('graph.sync');
       setSyncNote(result.error ? `Sync finished with a problem: ${result.error}` : `Sent ${result.pushed} decision${result.pushed === 1 ? '' : 's'} to the Teamwork Graph.`);
-      await reload({ quiet: true });
     } catch (failure) {
       setSyncNote(failure.message);
     } finally {
@@ -154,7 +140,7 @@ function Graph() {
       </h3>
       <p>Precedent uses the graph in both directions: it reads how work is related to decide which decisions a work item inherits, and it writes every decision into the graph so Rovo Search and Rovo Chat can find them.</p>
       {loading ? (
-        <Spinner />
+        <Skeleton rows={2} />
       ) : (
         <ul className="status-list">
           <li>
@@ -184,7 +170,7 @@ function Graph() {
                 Sync now
               </Button>
             ) : (
-              <Button onClick={() => reload()}>Check again</Button>
+              <Button onClick={reload}>Check again</Button>
             )}
           </li>
         </ul>
@@ -258,7 +244,7 @@ function Workflow() {
   );
 }
 
-function Agents({ boot, canAsk }) {
+function Agents({ session, canAsk }) {
   return (
     <>
       <section className="card setup-card">
@@ -287,7 +273,7 @@ function Agents({ boot, canAsk }) {
           Coding agents, over MCP
         </h3>
         <p>The same tools are exposed as an MCP server, so a coding agent can ask what has been decided before it writes code, and record what it decided afterwards.</p>
-        <CopyRow text={boot.mcpUrl} />
+        <CopyRow text={session.mcpUrl} />
         <ol className="steps">
           <li>An admin opens Atlassian Administration, then Apps, Sites, this site, Connected apps, selects Precedent and turns on the tools to expose.</li>
           <li>Add the address above to your client as a remote MCP server.</li>
@@ -298,21 +284,14 @@ function Agents({ boot, canAsk }) {
   );
 }
 
-function Automation({ boot }) {
-  const [settings, setSettings] = useState(boot.settings);
-  const [saving, setSaving] = useState(false);
-
-  async function change(key, value) {
-    const previous = settings;
-    setSettings({ ...settings, [key]: value });
-    setSaving(true);
+function Automation({ settings }) {
+  async function set(key, value) {
     try {
-      setSettings(await call('settings.save', { settings: { [key]: value } }));
+      await change('settings.save', { settings: { [key]: value } }, () =>
+        edit('hub.load', undefined, (hub) => ({ ...hub, session: { ...hub.session, settings: { ...hub.session.settings, [key]: value } } }))
+      );
     } catch (failure) {
-      setSettings(previous);
       notify('Could not save the setting', 'error', failure.message);
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -323,22 +302,22 @@ function Automation({ boot }) {
         What Precedent does on its own
       </h3>
       <div className="toggles">
-        <Toggle checked={settings.autoFlag} disabled={saving} onChange={(value) => change('autoFlag', value)} label="Flag work that mentions a watch term" hint="Runs when a work item is created or its summary, description, labels or links change." />
-        <Toggle checked={settings.autoComment} disabled={saving || !settings.autoFlag} onChange={(value) => change('autoComment', value)} label="Comment on the work item when a new flag is raised" hint="One comment per new flag, never repeated on later edits." />
-        <Toggle checked={settings.detectDecisions} disabled={saving} onChange={(value) => change('detectDecisions', value)} label="Look for decisions in comments and new work items" hint="Matches phrases such as “we decided” or “going with”. Matches wait in the Inbox for a person." />
+        <Toggle checked={settings.autoFlag} onChange={(value) => set('autoFlag', value)} label="Flag work that mentions a watch term" hint="Runs when a work item is created or its summary, description, labels or links change." />
+        <Toggle checked={settings.autoComment} disabled={!settings.autoFlag} onChange={(value) => set('autoComment', value)} label="Comment on the work item when a new flag is raised" hint="One comment per new flag, never repeated on later edits." />
+        <Toggle checked={settings.detectDecisions} onChange={(value) => set('detectDecisions', value)} label="Look for decisions in comments and new work items" hint="Matches phrases such as “we decided” or “going with”. Matches wait in the Inbox for a person." />
       </div>
     </section>
   );
 }
 
-export default function Setup({ boot, go, canAsk, setInboxCount }) {
+export default function Setup({ hub, go, canAsk }) {
   return (
     <div className="setup">
-      <SampleData go={go} setInboxCount={setInboxCount} />
+      <SampleData go={go} />
       <Graph />
-      <Agents boot={boot} canAsk={canAsk} />
+      <Agents session={hub.session} canAsk={canAsk} />
       <Workflow />
-      <Automation boot={boot} />
+      <Automation settings={hub.session.settings} />
     </div>
   );
 }

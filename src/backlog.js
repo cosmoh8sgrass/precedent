@@ -1,7 +1,7 @@
 import * as repo from './db/repo.js';
 import { mentions } from './engine/applicability.js';
 import { decisionTalkJql, openWorkHits, openWorkJql, pastDecisions } from './engine/backlog.js';
-import { standingChecks } from './engine/pressure.js';
+import { ACTIVE_STATUSES, standingChecks } from './engine/pressure.js';
 import { getProject, needsConsent, searchDiscussions, searchIssues } from './jira.js';
 import { getSite, issueUrl } from './site.js';
 import { publishStatus } from './status.js';
@@ -32,7 +32,7 @@ export async function openWorkMentioning({ watchTerms, anchors }) {
  * work items at once would be noise. Work someone has already judged keeps its verdict.
  */
 export async function flagOpenWork(decision, actor) {
-  const inForce = repo.ACTIVE_STATUSES.includes(decision.status);
+  const inForce = ACTIVE_STATUSES.includes(decision.status);
   const [checks, found] = await Promise.all([repo.checksForDecision(decision.id, 1000), inForce ? openWorkMentioning(decision) : []]);
   const standing = standingChecks(checks);
   // A flag raised for a word the decision no longer watches for has nothing behind it.

@@ -85,7 +85,8 @@ test('an outside agent can record a decision and is stopped by it afterwards', a
 
 // Every trip to the database, to Jira or to the graph costs the person waiting. These run the real
 // handlers with a fixed cost per trip and check how many of them have to happen one after another.
-const TRIP = 60;
+// The cost is well above what a timer can be late by, so lateness never adds up to a whole trip.
+const TRIP = 150;
 async function tripsInARow(run) {
   latency.ms = TRIP;
   const started = performance.now();

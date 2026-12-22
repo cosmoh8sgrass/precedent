@@ -1,7 +1,8 @@
 import { getIssue, needsConsent } from '../jira.js';
 import { ancestorsAbove, workContext } from '../graph/twg.js';
-import { ACTIVE_STATUSES, deleteFlags, insertFlags, latestChecksForIssue, listDecisions, logEvents } from '../db/repo.js';
+import { deleteFlags, insertFlags, latestChecksForIssue, listDecisions, logEvents } from '../db/repo.js';
 import { assess } from './assess.js';
+import { ACTIVE_STATUSES } from './pressure.js';
 
 const asRelative = ({ id, key, summary }) => ({ id: String(id), key, summary });
 
@@ -111,7 +112,7 @@ export async function evaluateIssue({ issueIdOrKey, issueId = null, cloudId, asU
     if (via.length) viaByDecision.set(decision.id, via);
   }
 
-  return { issue, context, stamp: checks.stamp, ...assess({ issue, active, viaByDecision, checks: checks.latest }) };
+  return { issue, context, ...assess({ issue, active, viaByDecision, checks }) };
 }
 
 export const mentions = (terms) => `Mentions ${terms.map((t) => `"${t}"`).join(', ')}, which this decision watches for.`;

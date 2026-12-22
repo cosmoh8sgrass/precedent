@@ -2,6 +2,7 @@ import { afterSave } from './backlog.js';
 import * as repo from './db/repo.js';
 import { ensureSchema } from './db/schema.js';
 import { evaluateIssue } from './engine/applicability.js';
+import { ACTIVE_STATUSES } from './engine/pressure.js';
 import { assessProposal } from './engine/proposal.js';
 import { findDecisions } from './engine/search.js';
 import { canBrowse, getComments, getIssue, whoAmI } from './jira.js';
@@ -96,7 +97,7 @@ export async function searchDecisions(payload, context) {
   return guarded('search decisions', payload, context, async ({ site }) => {
     const text = String(payload.query || '').trim();
     const includeHistory = payload.includeHistory === true || payload.includeHistory === 'true';
-    const decisions = await repo.listDecisions(includeHistory ? {} : { statuses: repo.ACTIVE_STATUSES });
+    const decisions = await repo.listDecisions(includeHistory ? {} : { statuses: ACTIVE_STATUSES });
     const limit = Math.min(Math.max(Number(payload.limit) || 6, 1), 15);
     const matches = text ? findDecisions(decisions, text, limit) : decisions.slice(0, limit);
     return {
@@ -191,7 +192,7 @@ export async function getWorkItemDiscussion(payload, context) {
 export async function proposalReport({ proposal: raw, projectKey }, site) {
   const proposal = String(raw || '').trim();
   if (proposal.length < 8) throw new InputError('Describe the change you intend to make in a sentence or two.');
-  const decisions = await repo.listDecisions({ statuses: repo.ACTIVE_STATUSES });
+  const decisions = await repo.listDecisions({ statuses: ACTIVE_STATUSES });
   const found = assessProposal(proposal, decisions, { projectKey }).map(({ decision, watchTermsFound }) => ({
     ...brief(decision, site),
     watchTermsFound,
@@ -322,7 +323,7 @@ export async function logCheck(payload, context) {
 
 export async function listForReview(payload, context) {
   return guarded('list decisions for review', payload, context, async ({ site }) => {
-    const [decisions, checks] = await Promise.all([repo.listDecisions({ statuses: repo.ACTIVE_STATUSES }), repo.recentChecks(400)]);
+    const [decisions, checks] = await Promise.all([repo.listDecisions({ statuses: ACTIVE_STATUSES }), repo.recentChecks(400)]);
     const hits = new Map();
     const latest = new Map();
     for (const check of [...checks].reverse()) latest.set(`${check.decisionId}:${check.issueId}`, check);

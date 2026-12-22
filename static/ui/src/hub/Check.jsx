@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { askAgent, call } from '../api.js';
+import React, { useMemo, useState } from 'react';
+import { ACTIVE_STATUSES } from '../../../../src/engine/pressure.js';
+import { assessProposal } from '../../../../src/engine/proposal.js';
+import { askAgent } from '../api.js';
 import { Banner, Button, Icon, Lozenge, StatusLozenge, Term } from '../ui.jsx';
 
 const EXAMPLES = [
@@ -8,17 +10,18 @@ const EXAMPLES = [
   'Require an account before a customer can pay.',
 ];
 
-const idOf = (key) => Number(String(key).split('-').pop());
+// Fewer characters than this is a word on its way, not a plan.
+const ENOUGH = 8;
 
-function Verdict({ result, canAsk }) {
-  if (result.likelyConflicts) {
+function Verdict({ likely, found, canAsk }) {
+  if (likely) {
     return (
-      <Banner tone="warning" icon="warning" title={`${result.likelyConflicts} recorded decision${result.likelyConflicts > 1 ? 's' : ''} may stand in the way`}>
+      <Banner tone="warning" icon="warning" title={`${likely} recorded decision${likely > 1 ? 's' : ''} may stand in the way`}>
         Read each one before you start. Either the plan changes, or the decision is replaced by the people who own it.
       </Banner>
     );
   }
-  if (result.decisions.length) {
+  if (found) {
     return (
       <Banner tone="info" icon="lineage" title="No watched word matched, but these decisions are related">
         A plan can go against a decision in other words. Read them{canAsk ? ', or ask the agent to judge the plan,' : ''} before you start.
@@ -32,107 +35,60 @@ function Verdict({ result, canAsk }) {
   );
 }
 
-export default function Check({ go, canAsk }) {
+/** Runs the same check the agents use, in the page itself, so the answer is there while you type. */
+export default function Check({ hub, go, canAsk }) {
   const [plan, setPlan] = useState('');
-  const [checked, setChecked] = useState('');
-  const [result, setResult] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function run(text) {
-    const proposal = text.trim();
-    if (!proposal) return;
-    setBusy(true);
-    setError('');
-    try {
-      setResult(await call('plan.check', { proposal }));
-      setChecked(proposal);
-    } catch (failure) {
-      setResult(null);
-      setError(failure.message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const inForce = useMemo(() => hub.list.decisions.filter((d) => ACTIVE_STATUSES.includes(d.status)), [hub.list]);
+  const text = plan.trim();
+  const results = useMemo(() => (text.length < ENOUGH ? null : assessProposal(text, inForce)), [text, inForce]);
+  const likely = results?.filter((r) => r.watchTermsFound.length).length;
 
   return (
     <section className="check">
-      <form
-        className="card check-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          run(plan);
-        }}
-      >
+      <div className="card check-form">
         <h3>
           <Icon name="watch" />
           Check a plan before you start
         </h3>
-        <p>Describe what you are about to build or change. Precedent compares it with every current decision and shows the ones it runs into.</p>
-        <textarea
-          value={plan}
-          onChange={(event) => setPlan(event.target.value)}
-          rows={3}
-          placeholder="We plan to…"
-          aria-label="The plan to check"
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) run(plan);
-          }}
-        />
-        <div className="check-actions">
-          <Button kind="primary" type="submit" busy={busy} disabled={plan.trim().length < 8}>
-            Check plan
-          </Button>
-          {canAsk ? (
-            <Button icon="sparkle" disabled={plan.trim().length < 8} onClick={() => askAgent(`Check this plan against our recorded decisions and tell me whether anything conflicts: ${plan.trim()}`)}>
-              Ask the agent to judge it
-            </Button>
-          ) : null}
-        </div>
+        <p>Describe what you are about to build or change. Precedent compares it with every current decision while you type and shows the ones it runs into.</p>
+        <textarea value={plan} onChange={(event) => setPlan(event.target.value)} rows={3} placeholder="We plan to…" aria-label="The plan to check" />
         <div className="check-examples">
           <span className="muted">Try:</span>
           {EXAMPLES.map((example) => (
-            <button
-              type="button"
-              key={example}
-              className="text-link"
-              onClick={() => {
-                setPlan(example);
-                run(example);
-              }}
-            >
+            <button type="button" key={example} className="text-link" onClick={() => setPlan(example)}>
               {example}
             </button>
           ))}
         </div>
-      </form>
+        {canAsk ? (
+          <div className="check-actions">
+            <Button kind="primary" icon="sparkle" disabled={!results} onClick={() => askAgent(`Check this plan against our recorded decisions and tell me whether anything conflicts: ${text}`)}>
+              Ask the agent to judge it
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
-      {error ? (
-        <Banner tone="danger" icon="warning" title="That could not be checked">
-          {error}
-        </Banner>
-      ) : null}
-
-      {result ? (
+      {results ? (
         <div className="check-result" aria-live="polite">
-          <Verdict result={result} canAsk={canAsk} />
-          {result.decisions.length ? (
+          <Verdict likely={likely} found={results.length} canAsk={canAsk} />
+          {results.length ? (
             <ul className="rows">
-              {result.decisions.map((decision) => (
+              {results.map(({ decision, watchTermsFound }) => (
                 <li key={decision.key}>
-                  <button type="button" className="row" onClick={() => go(`/decision/${idOf(decision.key)}`)}>
+                  <button type="button" className="row" onClick={() => go(`/decision/${decision.id}`)}>
                     <span className="row-key">{decision.key}</span>
                     <span className="row-body">
                       <span className="row-title">
                         <strong>{decision.title}</strong>
                         {decision.status === 'proposed' ? <StatusLozenge status="proposed" /> : null}
-                        <Lozenge tone={decision.watchTermsFound.length ? 'warning' : 'neutral'}>{decision.watchTermsFound.length ? 'Likely conflict' : 'Related'}</Lozenge>
+                        <Lozenge tone={watchTermsFound.length ? 'warning' : 'neutral'}>{watchTermsFound.length ? 'Likely conflict' : 'Related'}</Lozenge>
                       </span>
                       <span className="row-statement">{decision.statement}</span>
-                      {decision.watchTermsFound.length ? (
+                      {watchTermsFound.length ? (
                         <span className="row-meta">
                           <span className="muted">Your plan mentions</span>
-                          {decision.watchTermsFound.map((term) => (
+                          {watchTermsFound.map((term) => (
                             <Term hit key={term}>
                               {term}
                             </Term>
@@ -147,7 +103,7 @@ export default function Check({ go, canAsk }) {
             </ul>
           ) : null}
           <p className="hint">
-            Checked “{checked.length > 90 ? `${checked.slice(0, 90)}…` : checked}” against {result.checkedAgainst} current decision{result.checkedAgainst === 1 ? '' : 's'}. This is a wording match on each decision&apos;s watch terms and text{canAsk ? '; the agent reads the meaning.' : '.'}
+            Compared with {inForce.length} current decision{inForce.length === 1 ? '' : 's'}. This is a wording match on each decision&apos;s watch terms and text{canAsk ? '; the agent reads the meaning.' : '.'}
           </p>
         </div>
       ) : null}

@@ -2,6 +2,7 @@ import * as repo from './db/repo.js';
 import { canBrowse, getIssue, getProject, needsConsent, searchIssues } from './jira.js';
 import { governedWork, spaceWork } from './graph/twg.js';
 import { pushDecisions, removeDecisions } from './graph/connector.js';
+import { lineageOf } from './engine/lineage.js';
 import { parseScopeToken } from './engine/scope.js';
 import { publishStatus } from './status.js';
 import { parseList, truncate } from './util/text.js';
@@ -233,29 +234,6 @@ export async function recordCheck({ decisionId, reading, verdict, source, explan
   ]);
   await publishStatus([issue.id]);
   return { decision, issue };
-}
-
-/** What a decision replaced, oldest first, and what replaced it since. */
-function lineageOf(decision, replacements) {
-  const byId = new Map(replacements.map((d) => [d.id, d]));
-  const seen = new Set([decision.id]);
-  const earlier = [];
-  let frontier = [decision.id];
-  while (frontier.length) {
-    const before = replacements.filter((d) => frontier.includes(d.supersededBy) && !seen.has(d.id));
-    for (const d of before) seen.add(d.id);
-    earlier.unshift(...before);
-    frontier = before.map((d) => d.id);
-  }
-  const later = [];
-  let next = byId.get(decision.supersededBy);
-  while (next && !seen.has(next.id)) {
-    seen.add(next.id);
-    later.push(next);
-    next = byId.get(next.supersededBy);
-  }
-  const brief = ({ supersededBy, ...rest }) => rest;
-  return { earlier: earlier.map(brief), later: later.map(brief) };
 }
 
 /** Work the decision reaches through the graph, grouped by the anchor that carries it there. */

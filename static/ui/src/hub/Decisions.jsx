@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { AnchorChip, Banner, Button, Empty, Icon, Spinner, StatusLozenge, daysAgo, useResolver } from '../ui.jsx';
+import { prefetch } from '../store.js';
+import { AnchorChip, Button, Empty, Icon, StatusLozenge, daysAgo } from '../ui.jsx';
 
 const FILTERS = [
   { id: 'active', label: 'In force', test: (d) => d.status === 'accepted' },
@@ -42,19 +43,19 @@ function Pressure({ pressure, reviewDue }) {
   );
 }
 
-export default function Decisions({ go }) {
-  const { data, error, loading, reload } = useResolver('decisions.list');
+/** Pointing at a decision is a good sign it is about to be opened. */
+function getReady(id) {
+  prefetch('decisions.get', { id });
+  prefetch('decisions.reach', { id });
+}
+
+export default function Decisions({ hub, go }) {
+  const data = hub.list;
   const [filter, setFilter] = useState('active');
   const [search, setSearch] = useState('');
 
   const needle = search.trim().toLowerCase();
-  const counts = useMemo(() => {
-    if (!data) return {};
-    return Object.fromEntries(FILTERS.map((f) => [f.id, data.decisions.filter((d) => f.test(d, data.pressure[d.id])).length]));
-  }, [data]);
-
-  if (loading) return <Spinner label="Loading decisions" />;
-  if (error) return <Banner tone="danger" icon="warning" title="Could not load decisions" action={<Button onClick={() => reload()}>Retry</Button>}>{error}</Banner>;
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.id, data.decisions.filter((d) => f.test(d, data.pressure[d.id])).length])), [data]);
 
   if (!data.decisions.length) {
     return (
@@ -105,7 +106,7 @@ export default function Decisions({ go }) {
         <ul className="rows">
           {visible.map((decision) => (
             <li key={decision.id}>
-              <button type="button" className={`row row-${decision.status}`} onClick={() => go(`/decision/${decision.id}`)}>
+              <button type="button" className={`row row-${decision.status}`} onPointerEnter={() => getReady(decision.id)} onFocus={() => getReady(decision.id)} onClick={() => go(`/decision/${decision.id}`)}>
                 <span className="row-key">{decision.key}</span>
                 <span className="row-body">
                   <span className="row-title">

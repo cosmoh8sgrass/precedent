@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { events } from '@forge/bridge';
-import { call, hubUrl, notify, openInNewTab, rovoEnabled } from '../api.js';
-import { Banner, Button, Icon, Mark, Spinner, StateLozenge, StatusLozenge, Term, Via, useAskAndWatch, useResolver } from '../ui.jsx';
+import { events, realtime } from '@forge/bridge';
+import { askAgent, hubUrl, notify, openInNewTab, rovoEnabled, setSession } from '../api.js';
+import { change, edit, heardOfChange, useResolver } from '../store.js';
+import { Banner, Button, Icon, Mark, Skeleton, StateLozenge, StatusLozenge, Term, Via } from '../ui.jsx';
 
 // Decisions that reach a work item through a relationship are the ones people do not expect, so
 // they are listed in full. Site-wide and space-wide decisions apply to everything and stay folded.
 const INHERITED = ['parent', 'blocker', 'goal', 'linked', 'component', 'label'];
-const LOOK_EVERY = 5000;
-const LOOK_FOR = 10 * 60000;
 const IN_FORCE = ['applies', 'acknowledged', 'clear'];
 const GROUPS = [
   { id: 'attention', title: 'Needs a decision from you', test: (item) => item.state === 'conflict' || item.state === 'flagged' },
@@ -27,7 +26,7 @@ function summarise(tally) {
   return parts;
 }
 
-function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
+function Item({ item, issue, canAsk, onCheck }) {
   const [open, setOpen] = useState(item.state === 'conflict' || item.state === 'flagged');
   const { decision, via, state, check, signal } = item;
   const act = (verdict, explanation) => onCheck(decision, verdict, explanation);
@@ -75,7 +74,7 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
 
           {canAsk && state === 'flagged' ? (
             <div className="p-actions">
-              <Button kind="primary" icon="sparkle" onClick={() => onAsk(`Check ${issue.key} against decision ${decision.key}. Tell me whether it conflicts, and what the ways forward are.`)}>
+              <Button kind="primary" icon="sparkle" onClick={() => askAgent(`Check ${issue.key} against decision ${decision.key}. Tell me whether it conflicts, and what the ways forward are.`)}>
                 Check with Precedent
               </Button>
             </div>
@@ -84,7 +83,7 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
             <div className="p-actions">
               {/* The two honest ways out: change the work and have it judged again, or change the decision. */}
               {canAsk ? (
-                <Button kind="primary" icon="sparkle" onClick={() => onAsk(`${issue.key} was changed. Check it against decision ${decision.key} again, as it is written now, and log your verdict.`)}>
+                <Button kind="primary" icon="sparkle" onClick={() => askAgent(`${issue.key} was changed. Check it against decision ${decision.key} again, as it is written now, and log your verdict.`)}>
                   Check again
                 </Button>
               ) : null}
@@ -96,31 +95,31 @@ function Item({ item, issue, canAsk, onCheck, onAsk, busy }) {
             {canAsk && (state === 'flagged' || state === 'conflict') ? <span>Or decide:</span> : null}
             {state === 'flagged' ? (
               <>
-                <Button kind="subtle" busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'Reviewed by a person: this work follows the decision.')}>
+                <Button kind="subtle" onClick={() => act('complies', 'Reviewed by a person: this work follows the decision.')}>
                   It complies
                 </Button>
-                <Button kind="subtle" busy={busy === `${decision.id}:conflicts`} onClick={() => act('conflicts', 'Reviewed by a person: this work goes against the decision.')}>
+                <Button kind="subtle" onClick={() => act('conflicts', 'Reviewed by a person: this work goes against the decision.')}>
                   It conflicts
                 </Button>
               </>
             ) : null}
             {state === 'conflict' ? (
-              <Button kind="subtle" busy={busy === `${decision.id}:complies`} onClick={() => act('complies', 'The work was changed to follow the decision.')}>
+              <Button kind="subtle" onClick={() => act('complies', 'The work was changed to follow the decision.')}>
                 Work now complies
               </Button>
             ) : null}
             {state === 'applies' ? (
-              <Button icon="check" busy={busy === `${decision.id}:acknowledged`} onClick={() => act('acknowledged', '')}>
+              <Button icon="check" onClick={() => act('acknowledged', '')}>
                 Got it
               </Button>
             ) : null}
             {state === 'suggested' ? (
-              <Button busy={busy === `${decision.id}:acknowledged`} onClick={() => act('acknowledged', 'Marked as relevant from a wording match.')}>
+              <Button onClick={() => act('acknowledged', 'Marked as relevant from a wording match.')}>
                 Relevant
               </Button>
             ) : null}
             {state === 'flagged' || state === 'suggested' ? (
-              <Button kind="subtle" busy={busy === `${decision.id}:dismissed`} onClick={() => act('dismissed', '')}>
+              <Button kind="subtle" onClick={() => act('dismissed', '')}>
                 Not relevant
               </Button>
             ) : null}
@@ -152,65 +151,58 @@ function ContextLine({ context }) {
   );
 }
 
-export default function Panel() {
-  const { data, error, loading, reload } = useResolver('issue.evaluate');
-  const [busy, setBusy] = useState(null);
+const STATE_AFTER = { conflicts: 'conflict', complies: 'clear', acknowledged: 'acknowledged' };
+
+/** The panel as it will look once a verdict is in, so it answers the click and not the network. */
+function withVerdict(data, decision, verdict, explanation) {
+  const items = data.items
+    .map((item) => {
+      if (item.decision.id !== decision.id) return item;
+      // Dismissing a match says the work item does not touch the decision. One that covers it anyway stays listed.
+      const state = STATE_AFTER[verdict] || (item.anchored ? 'applies' : null);
+      return { ...item, state, check: { ...item.check, verdict, explanation, source: 'user' } };
+    })
+    .filter((item) => item.state);
+  const tally = Object.fromEntries(Object.keys(data.tally).map((state) => [state, items.filter((item) => item.state === state).length]));
+  return { ...data, items, tally };
+}
+
+export default function Panel({ issueId }) {
+  // The backend takes the work item from Jira's own context. The id is only here to tell one panel's data from another's.
+  const { data, error, reload } = useResolver('panel.load', { issueId });
   const [canAsk, setCanAsk] = useState(false);
   const [unfolded, setUnfolded] = useState(false);
 
   useEffect(() => {
     rovoEnabled().then(setCanAsk, () => setCanAsk(false));
-  }, []);
-
-  const onAsk = useAskAndWatch(reload);
-
-  useEffect(() => {
-    const subscription = events.on('JIRA_ISSUE_CHANGED', () => reload({ quiet: true }));
-    const onFocus = () => reload({ quiet: true });
-    window.addEventListener('focus', onFocus);
+    // The agent works from the chat, the card and the workflow, and people work in other windows.
+    const subscriptions = [events.on('JIRA_ISSUE_CHANGED', heardOfChange), realtime.subscribeGlobal(`issue-${issueId}`, heardOfChange)];
+    window.addEventListener('focus', heardOfChange);
     return () => {
-      window.removeEventListener('focus', onFocus);
-      subscription.then((handle) => handle.unsubscribe());
+      window.removeEventListener('focus', heardOfChange);
+      for (const subscription of subscriptions) subscription.then((handle) => handle.unsubscribe());
     };
-  }, [reload]);
+  }, [issueId]);
 
-  // The agent also works from the card and from the workflow, and Jira does not tell the page what
-  // it logged. While something is unsettled the panel looks for a while, so it never shows old news.
-  const unsettled = Boolean(data && data.tally.flagged + data.tally.conflict);
-  const stamp = data?.stamp;
-  useEffect(() => {
-    if (!unsettled) return undefined;
-    const started = Date.now();
-    const timer = setInterval(async () => {
-      if (Date.now() - started > LOOK_FOR) clearInterval(timer);
-      else if (!document.hidden) {
-        const now = await call('issue.stamp').catch(() => null);
-        if (now && now.stamp !== stamp) reload({ quiet: true });
-      }
-    }, LOOK_EVERY);
-    return () => clearInterval(timer);
-  }, [unsettled, stamp, reload]);
-
-  if (loading) return <Spinner label="Checking recorded decisions" />;
-  if (error) {
+  if (!data) {
+    if (!error) return <Skeleton rows={3} className="skeleton-panel" />;
     return (
-      <Banner tone="danger" icon="warning" title="Could not check decisions" action={<Button onClick={() => reload()}>Retry</Button>}>
+      <Banner tone="danger" icon="warning" title="Could not check decisions" action={<Button onClick={reload}>Retry</Button>}>
         {error}
       </Banner>
     );
   }
 
+  setSession(data.session);
   const { issue, items, tally, context, candidates } = data;
 
   async function onCheck(decision, verdict, explanation) {
-    setBusy(`${decision.id}:${verdict}`);
     try {
-      await call('issue.check', { issueKey: issue.key, decisionId: decision.id, verdict, explanation });
-      await reload({ quiet: true });
+      await change('issue.check', { issueKey: issue.key, decisionId: decision.id, verdict, explanation }, () =>
+        edit('panel.load', { issueId }, (known) => withVerdict(known, decision, verdict, explanation))
+      );
     } catch (failure) {
       notify('Could not record that', 'error', failure.message);
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -233,7 +225,7 @@ export default function Panel() {
             <span className="tally tally-success">No recorded decision applies</span>
           </span>
         )}
-        <button type="button" className="p-refresh" onClick={() => reload({ quiet: true })} aria-label="Check again" title="Check again">
+        <button type="button" className="p-refresh" onClick={reload} aria-label="Check again" title="Check again">
           <Icon name="swap" size={14} />
         </button>
       </header>
@@ -259,7 +251,7 @@ export default function Panel() {
             {open ? (
               <ul>
                 {members.map((item) => (
-                  <Item key={item.decision.id} item={item} issue={issue} canAsk={canAsk} onCheck={onCheck} onAsk={onAsk} busy={busy} />
+                  <Item key={item.decision.id} item={item} issue={issue} canAsk={canAsk} onCheck={onCheck} />
                 ))}
               </ul>
             ) : null}
@@ -285,7 +277,7 @@ export default function Panel() {
           Record a decision
         </Button>
         {canAsk ? (
-          <Button icon="sparkle" onClick={() => onAsk(`Check ${issue.key} against our recorded decisions and tell me whether anything conflicts.`)}>
+          <Button icon="sparkle" onClick={() => askAgent(`Check ${issue.key} against our recorded decisions and tell me whether anything conflicts.`)}>
             Ask Precedent
           </Button>
         ) : null}

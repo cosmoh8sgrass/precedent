@@ -1,6 +1,7 @@
 import React from 'react';
 import { openInNewTab, searchUrl } from '../api.js';
-import { Banner, Button, Empty, Icon, IssueLink, Spinner, VerdictLozenge, ago, fullDate, useResolver } from '../ui.jsx';
+import { useResolver } from '../store.js';
+import { Banner, Button, Empty, Icon, IssueLink, Skeleton, VerdictLozenge, ago, fullDate } from '../ui.jsx';
 
 const SOURCE_LABEL = { manual: 'Recorded by hand', agent: 'Precedent agent', mcp: 'Coding agents (MCP)', jira_comment: 'Captured from comments', jira_issue: 'Captured from work items', sample: 'Sample data' };
 const CHECK_SOURCE = { rule: 'watch term', agent: 'Precedent agent', user: 'a person', mcp: 'coding agent' };
@@ -18,10 +19,9 @@ function Stat({ value, label, tone, hint }) {
 export default function Insights({ go }) {
   const { data, error, loading, reload } = useResolver('insights');
 
-  if (loading) return <Spinner label="Loading insights" />;
-  if (error) return <Banner tone="danger" icon="warning" title="Could not load insights" action={<Button onClick={() => reload()}>Retry</Button>}>{error}</Banner>;
+  if (loading) return <Skeleton rows={4} className="skeleton-cards" />;
+  if (error) return <Banner tone="danger" icon="warning" title="Could not load insights" action={<Button onClick={reload}>Retry</Button>}>{error}</Banner>;
 
-  const inForce = data.counts.decisions.accepted || 0;
   if (!data.totals.decisions) {
     return (
       <Empty icon="chart" title="Nothing to measure yet" action={<Button onClick={() => go('/setup')}>Load sample data</Button>}>
@@ -36,7 +36,7 @@ export default function Insights({ go }) {
   return (
     <section className="insights">
       <div className="stats">
-        <Stat value={inForce} label="Decisions in force" hint={`${data.totals.decisions} recorded in total`} />
+        <Stat value={data.inForce} label="Decisions in force" hint={`${data.totals.decisions} recorded in total`} />
         <Stat value={data.totals.caught} label="Open flags and conflicts" tone={data.totals.caught ? 'warning' : 'plain'} hint="Work that may go against a decision" />
         <Stat value={data.totals.resolved} label="Checked and cleared" tone="success" hint="Confirmed to comply, or acknowledged" />
         <Stat value={data.reviewDue.length} label="Past their review date" tone={data.reviewDue.length ? 'info' : 'plain'} hint="Decisions nobody has looked at lately" />
